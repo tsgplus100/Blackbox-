@@ -98,9 +98,6 @@ typedef int (*view_msg_fn)(uint8_t *view, const void *msg);
 typedef void (*view_fn)(uint8_t *view, void *arg);
 #define fw_fader_set   ((fader_set_fn)FN(0x080c20d0))   /* a side fader: its parameter (range, label) and value */
 #define fw_text        ((text_fn)FN(0x080c3b98))
-typedef void (*add_child_fn)(uint8_t *parent, uint8_t *child);
-#define fw_add_child   ((add_child_fn)FN(0x080aec44))    /* links a widget into its parent's list: drawn from then on */
-#define PARENT         0x2c          /* a widget's parent (0: not on any screen) */
 #define fw_mix_msg     ((view_msg_fn)FN(0x080b5c70))     /* stock's handler, vtable +0x34 */
 #define fw_mix_notify  ((view_msg_fn)FN(0x080b5a4c))     /* stock's, vtable +0x30: what the view's children post */
 #define MSG_KNOB       0x32          /* +0xc knob 0..3 (0 top-left, 1 bottom-left, 2 top-right, 3 bottom-right), +0x10 counts */
@@ -108,11 +105,14 @@ typedef void (*add_child_fn)(uint8_t *parent, uint8_t *child);
 #define FADER_PARAM    0x3e
 #define FADER_TEXT     0x54          /* the fader's caption */
 #define COUNTS         20            /* knob counts per per-mille step: 400 a detent = 2 % */
-void meter_view_tick(uint8_t *view, void *arg);   /* JOEBOX's meter.c, on vtable slot 0 */
+void meter_view_tick(uint8_t *view, uint8_t *flags);   /* JOEBOX's meter.c, on vtable slot 0 */
+void meter_view_draw(uint8_t *view, uint8_t *dc);      /* JOEBOX's meter.c, on vtable slot 1 */
+#define fw_fader_draw  ((view_fn)FN(0x080c2134))     /* a side fader's draw, its vtable (0x080f16d8) slot 1 */
 
 /* the fader beside each knob: left top, left bottom, right top, right bottom (stock laid them out at y 111 / 1, the
    GUI's y running up). Stock builds and places these four faders (30 x 109 px, the side strips) but never adds them
-   to the view, so they were never drawn: faders() adds each the first time it sees it unattached. */
+   to the view, so they were never drawn. GRAINBOX 09 / 10 added them (fw_add_child), and an older unit then reset
+   on a pad press: from 12 they stay off the view (no touch, no tick of theirs) and gb_mix_draw draws them itself. */
 static const uint16_t fader_off[MACROS] = {0x2c48, 0x2cf4, 0x2da0, 0x2e4c};
 
 static int macro_value(int k)
@@ -123,18 +123,15 @@ static int macro_value(int k)
 
 /* Put each macro on its fader where it is not there already (stock puts the selected pad's Level / Pan back on the
    right-hand two whenever a pad is selected) or the value moved; a fader not touched costs no redraw. */
-static void faders(uint8_t *view, struct gb_state *s)
+static int faders(uint8_t *view, struct gb_state *s)
 {
+    int moved = 0;
     for (int k = 0; k < MACROS; k++) {
         uint8_t *f = view + fader_off[k];
         int v = macro_value(k);
-        int mine = *(const uint16_t *)(f + FADER_PARAM) == macro_id[k];
-        if (!*(void *const *)(f + PARENT)) {
-            fw_add_child(view, f);
-            mine = 0;
-        }
-        if (mine && s->mix_shown[k] == v)
+        if (*(const uint16_t *)(f + FADER_PARAM) == macro_id[k] && s->mix_shown[k] == v)
             continue;
+        moved = 1;
         fw_fader_set(f, macro_id[k], v);
         s->mix_shown[k] = (int16_t)v;
         char b[4], *c = b + 3;                       /* the caption box under the fader: the value, 0..100 (%) */
@@ -145,6 +142,7 @@ static void faders(uint8_t *view, struct gb_state *s)
         while ((p /= 10) != 0);
         fw_text(f + FADER_TEXT, c);                  /* stock copies the text (it hands this a stack buffer too) */
     }
+    return moved;
 }
 
 static void macro_set(int k, int v)
@@ -161,15 +159,11 @@ int gb_mix_msg(uint8_t *view, const uint8_t *msg)
         if (k < MACROS) {
             int n = s->mix_rem[k] + *(const int16_t *)(msg + 0x10);
             s->mix_rem[k] = (int16_t)(n % COUNTS);
-            macro_set((int)k, macro_value((int)k) + n / COUNTS);
-            faders(view, s);
+            macro_set((int)k, macro_value((int)k) + n / COUNTS);   /* the next tick shows it */
             return 0;
         }
     }
-    int r = fw_mix_msg(view, msg);
-    if (s)
-        faders(view, s);
-    return r;
+    return fw_mix_msg(view, msg);
 }
 
 /* Replaces the Mixer view's vtable +0x30 (0x080f0f40): a macro fader dragged sets the macro, and goes no further */
@@ -186,13 +180,23 @@ int gb_mix_notify(uint8_t *view, const uint8_t *msg)
     return fw_mix_notify(view, msg);
 }
 
-/* Replaces JOEBOX's meter_view_tick on the Mixer view's vtable slot 0 (every frame): theirs, then the faders */
-void gb_mix_tick(uint8_t *view, void *arg)
+/* Replaces JOEBOX's meter_view_tick on the Mixer view's vtable slot 0 (every frame): theirs, then the faders; one
+   that moved asks for the whole screen to be drawn again (they are on no view, so nothing else would ask) */
+void gb_mix_tick(uint8_t *view, uint8_t *flags)
 {
     struct gb_state *s;
-    meter_view_tick(view, arg);
-    if ((s = gb_state()) != 0)
-        faders(view, s);
+    meter_view_tick(view, flags);
+    if ((s = gb_state()) != 0 && faders(view, s) && flags)
+        flags[0] = 1;
+}
+
+/* Replaces JOEBOX's meter_view_draw on the Mixer view's vtable slot 1 (0x080f0f14): theirs, then the four faders,
+   each by its own draw (stock's fader: on the full pass its box, frame and value bar, then its caption) */
+void gb_mix_draw(uint8_t *view, uint8_t *dc)
+{
+    meter_view_draw(view, dc);
+    for (int k = 0; k < MACROS; k++)
+        fw_fader_draw(view + fader_off[k], dc);
 }
 
 /* Replaces JOEBOX's bl munchi_list @0x08098e72 (an FX cell's settings list, built for the knob screen). When it is

@@ -447,7 +447,7 @@ e.call("gb_dly_defaults", DLY, 0x1D3, 0)
 check("delay cell defaults: JOEBOX's last add, then the four macros at 0", added == [("joebox", 0x1D3)] + [(m, 0) for m in MACRO_IDS], added)
 
 # ---- Macros on the Mixer screen: the four side faders and knobs
-for at, was, name in ((0x080F0F10, None, "gb_mix_tick"), (0x080F0F40, 0x080B5A4D, "gb_mix_notify"), (0x080F0F44, 0x080B5C71, "gb_mix_msg")):
+for at, was, name in ((0x080F0F10, None, "gb_mix_tick"), (0x080F0F14, None, "gb_mix_draw"), (0x080F0F40, 0x080B5A4D, "gb_mix_notify"), (0x080F0F44, 0x080B5C71, "gb_mix_msg")):
     check(f"Mixer view vtable @{at:#x} -> {name}", struct.unpack("<I", img[at - BASE:at - BASE + 4])[0] == e.sym[name] | 1
           and (was is None or struct.unpack("<I", stock[at - BASE:at - BASE + 4])[0] == was))
 VIEW = 0x24050000
@@ -459,8 +459,17 @@ e.stub(0x080C3B98, lambda: ftext.append((e.arg(0), e.cstr(e.arg(1)))))
 e.stub(0x080B5C70, lambda: (stockmsg.append(e.r16(e.arg(1))), e.uc.mem_write(FADERS[2] + 0x3E, struct.pack("<H", 4)), e.ret(0x11)))
 e.stub(0x080B5A4C, lambda: (stocknote.append(e.r16(e.arg(1))), e.ret(1)))
 e.stub(e.sym["meter_view_tick"], lambda: mtick.append(e.arg(0)))
-added_child = []
-e.stub(0x080AEC44, lambda: (added_child.append((e.arg(0), e.arg(1))), e.w32(e.arg(1) + 0x2C, e.arg(0))))
+added_child, mdraw, fdraw = [], [], []
+e.stub(0x080AEC44, lambda: added_child.append((e.arg(0), e.arg(1))))
+e.stub(e.sym["meter_view_draw"], lambda: mdraw.append(e.arg(0)))
+e.stub(0x080C2134, lambda: fdraw.append((e.arg(0), e.arg(1))))
+FLAGS, DC = 0x24060100, 0x24060200
+
+
+def tick():
+    e.uc.mem_write(FLAGS, bytes(2))
+    e.call("gb_mix_tick", VIEW, FLAGS)
+    return bytes(e.uc.mem_read(FLAGS, 2))
 MSG = 0x24060000
 
 
@@ -474,31 +483,38 @@ def mvalues():
 
 
 dstore([(MACRO_IDS[0], 0), (MACRO_IDS[1], 500), (MACRO_IDS[2], 990), (MACRO_IDS[3], 10)])
-e.call("gb_mix_tick", VIEW, 0)
+fl = tick()
 check("Mixer tick: JOEBOX's meter tick first, then the four faders get Macro 1..4 and their values",
       mtick == [VIEW] and fset == [(FADERS[k], MACRO_IDS[k], v) for k, v in enumerate((0, 500, 990, 10))], fset)
 check("...each fader's box shows its value in %: 0, 50, 99, 1", ftext == [(FADERS[k] + 0x54, s_) for k, s_ in enumerate(("0", "50", "99", "1"))], ftext)
-check("...and the four faders (built by stock, never put on screen) added to the Mixer view, once each",
-      added_child == [(VIEW, f) for f in FADERS], added_child)
+check("...a full redraw asked for (the faders are on no view: nothing else would ask)", fl == b"\1\0", fl)
+check("...and the faders NOT added to the Mixer view (09 / 10 did: an older unit reset on a pad press)", added_child == [], added_child)
+e.uc.mem_write(DC, struct.pack("<BBxxI", 1, 0, 0x24061000))
+e.call("gb_mix_draw", VIEW, DC)
+check("Mixer draw: JOEBOX's meters, then each fader drawn by its own draw", mdraw == [VIEW] and fdraw == [(f, DC) for f in FADERS], fdraw)
 fset.clear(); ftext.clear()
-e.call("gb_mix_tick", VIEW, 0)
-check("...the next frame, nothing moved: no fader touched (no redraw), none added again", fset == [] and ftext == [] and len(added_child) == 4, fset)
+fl = tick()
+check("...the next frame, nothing moved: no fader touched, no redraw asked", fset == [] and ftext == [] and fl == b"\0\0", (fset, fl))
 knob(0, 400)
-check("top-left knob, one detent: Macro 1 up 2 %, its fader follows, stock's Level knob not reached",
-      mvalues()[0] == 20 and fset == [(FADERS[0], MACRO_IDS[0], 20)] and stockmsg == [], (mvalues(), fset))
+check("top-left knob, one detent: Macro 1 up 2 %, stock's Level knob not reached", mvalues()[0] == 20 and stockmsg == [], mvalues())
+fl = tick()
+check("...the next frame its fader follows, and the screen is redrawn", fset == [(FADERS[0], MACRO_IDS[0], 20)] and fl == b"\1\0", (fset, fl))
 check("...and its box now reads 2", ftext[-1] == (FADERS[0] + 0x54, "2"), ftext[-1])
 knob(1, -800)
 check("bottom-left knob, two detents back: Macro 2 down 4 %", mvalues()[1] == 460)
 knob(2, 1200)
+tick()
 check("top-right knob: Macro 3 stops at 100 %, its box reads 100", mvalues()[2] == 1000 and ftext[-1] == (FADERS[2] + 0x54, "100"), ftext[-1])
 knob(3, -4000)
 check("bottom-right knob: Macro 4 stops at 0", mvalues()[3] == 0)
 knob(0, 15); knob(0, 15)
 check("small turns add up: 30 counts = one step, the rest kept", mvalues()[0] == 21, mvalues())
+tick()
 fset.clear()
 e.uc.mem_write(MSG, struct.pack("<HH", 0x63, 0))
 r = e.call("gb_mix_msg", VIEW, MSG)
-check("another message (a pad selected): stock's handler, and the macro fader it took for Level is given back at once",
+tick()
+check("another message (a pad selected): stock's handler; the macro fader it took for Level is given back the next frame",
       stockmsg == [0x63] and fset == [(FADERS[2], MACRO_IDS[2], 1000)] and ftext[-1] == (FADERS[2] + 0x54, "100"), (stockmsg, fset))
 e.uc.mem_write(MSG, struct.pack("<HHIHHII", 0x6E, 0, 0, 0, 0, MACRO_IDS[1], 730))
 e.call("gb_mix_notify", VIEW, MSG)

@@ -55,6 +55,7 @@ PATCHES = [
     # ... and on the Mixer screen (view vtable 0x080f0f10): the four side faders and knobs (gb_macro.c). Slot 0 is
     # JOEBOX's meter tick (meter.c), which ours calls first.
     (0x080F0F10, word(sym["meter_view_tick"] | 1), word(sym["gb_mix_tick"] | 1)),
+    (0x080F0F14, word(sym["meter_view_draw"] | 1), word(sym["gb_mix_draw"] | 1)),
     (0x080F0F40, word(0x080B5A4D), word(sym["gb_mix_notify"] | 1)),
     (0x080F0F44, word(0x080B5C71), word(sym["gb_mix_msg"] | 1)),
     # ... and the modulation Source list, JOEBOX's 16 + MAC1..MAC4 (the five places duck.py points at its arrays, and
