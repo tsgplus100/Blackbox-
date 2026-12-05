@@ -74,6 +74,36 @@ SMASH_ROOM_EDITS = [
 ]
 
 
+# GRAINBOX 13: JOEBOX's fallback when bank 2 is not live (no BBEXTRA.BIN installed, or one that could not be written)
+# calls stock's per-voice filter, which reads two pointers at object +0x60 / +0x64 (its constructor FUN_080760a0 sets
+# them to object + 4 and + 0x18). JOEBOX keeps the voice's rate and its machine state there (voice_read_a, clip_read),
+# so the fallback faulted on the first note: an older unit with GRAINBOX 08+ reset on every pad (fault PC 0x0807636a).
+FILTER_FALLBACK = ("src/filter.c",
+    "    if (!b2_live()) {\n"
+    "        fw_filter(obj, buf);     /* filter_dsp.c is in bank 2: stock's filter without it */\n"
+    "        return;\n"
+    "    }\n",
+    "    if (!b2_live()) {            /* filter_dsp.c is in bank 2: stock's filter without it */\n"
+    "        uint32_t *p = (uint32_t *)(obj + 0x60), rate = p[0], z = p[1];   /* GRAINBOX: stock's two pointers */\n"
+    "        p[0] = (uint32_t)(obj + 4);                                       /* back for the call (FUN_080760a0) */\n"
+    "        p[1] = (uint32_t)(obj + 0x18);\n"
+    "        fw_filter(obj, buf);\n"
+    "        p[0] = rate;\n"
+    "        p[1] = z;\n"
+    "        return;\n"
+    "    }\n")
+
+
+def edit(j, f, old, new, what):
+    p = os.path.join(j, f)
+    t = open(p).read()
+    n = t.count(old)
+    if n == 1:
+        open(p, "w").write(t.replace(old, new))
+    elif n or new not in t:
+        fail(f"{f} changed ({old.strip()[:60]!r} found {n} times): {what}")
+
+
 def drop_smash_room(j):
     for f, old, new in SMASH_ROOM_EDITS:
         p = os.path.join(j, f)
@@ -146,6 +176,9 @@ def main():
         fail("patches/solo.py no longer puts meter_view_draw on the Mixer view's slot 1: the macro faders are drawn after it")
     if 'bytes.fromhex("6021")' not in duck:
         fail("JOEBOX changed the settings stores' size (patches/duck.py no longer makes them 96): check grainbox.py's 128")
+
+    # ---- JOEBOX's bank-2-less filter fallback made safe (GRAINBOX 13)
+    edit(j, *FILTER_FALLBACK, "the filter fallback can not be fixed: check filter_process in JOEBOX's filter.c")
 
     # ---- Smash and Room out (GRAINBOX 07, "por ahora")
     if DROP_SMASH_ROOM:

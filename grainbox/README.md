@@ -8,7 +8,7 @@ antes de compilar.
 Desde GRAINBOX 04 la base es **JOEBOX 2**. GRAINBOX 01–03 (sobre JOEBOX 1) siguen en `src/` y `patches/` de la raíz
 del repo, sin cambios.
 
-## Qué agrega (GRAINBOX 12)
+## Qué agrega (GRAINBOX 13)
 
 En los pads **Granular**, página Grain (las perillas 7 y 8, que estaban vacías):
 
@@ -118,7 +118,8 @@ grainbox/build.sh joebox 08                   # aplica, compila, prueba y crea d
 1. `apply.py` revisa que la versión de JOEBOX deje espacio y no use nuestros ids. Si algo choca, se detiene con un
    mensaje.
 2. Copia el overlay dentro de la carpeta de JOEBOX. Edita de JOEBOX el nombre en pantalla
-   (`release.h`), `gb_dsp` en la lista del banco 2 (`build.sh`) y, en 07, las líneas que sacan Smash y Room.
+   (`release.h`), `gb_dsp` en la lista del banco 2 (`build.sh`), en 07 las líneas que sacan Smash y Room y, en 13,
+   el filtro de respaldo de JOEBOX (`filter.c`, ver abajo).
 3. Compila con el `build.sh` de JOEBOX.
 4. Aplica los parches de JOEBOX y luego `grainbox`, justo antes de `cave`. Cada parche verifica los bytes que
    reemplaza, así que si JOEBOX movió algo, falla en voz alta.
@@ -130,11 +131,21 @@ Además conviene correr las pruebas propias de JOEBOX sobre la imagen resultante
 ahora es nuestro y llama al de JOEBOX) y, por sacar Smash y Room, `test_comp`, `test_fx2`, `test_master`, `test_prism`
 y `test_smash`.
 
+### El filtro sin banco 2 (corregido en 13)
+
+Si el banco 2 no está activo (no hay `BBEXTRA.BIN`, o JOEBOX no pudo escribirlo tras dos intentos: en TOOLS aparece
+`!` delante de las cifras de carga), JOEBOX usa el filtro por voz original de 1010music. Ese filtro lee dos punteros
+en el objeto de filtro +0x60 / +0x64, justo donde JOEBOX guarda la velocidad de la voz, así que la primera nota se
+caía (error de bus en 0x0807636a). Una unidad vieja se reiniciaba así con cualquier pad desde GRAINBOX 08.
+`apply.py` (`FILTER_FALLBACK`) devuelve esos dos punteros (objeto + 4 y + 0x18, los del constructor) solo durante la
+llamada y después restaura los valores de JOEBOX. Sin banco 2 siguen apagados Prism, Confetti, los inserts, los
+modos de máquina y lo granular de GRAINBOX (Freeze, Scan, modulación de grano).
+
 ### Si algo choca
 
 - **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_SCAN`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
   agregarlo a la tabla de arriba. No hay que cambiar los nombres.
-- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 12 usan 57 659 (quedan 77 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
+- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 13 usan 57 683 (quedan 53 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
   `gb_dsp.c` (banco 2), o sacar algo de JOEBOX que no uses.
 - **Un sitio de enganche cambió:** `patch.py` dice la dirección. Hay que volver a encontrar la función en la versión
   nueva.

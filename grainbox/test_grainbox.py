@@ -563,5 +563,19 @@ dstore([(0x198, 1), (0x1D2, 500)])
 e.call("gb_tick", ENGINE, 0, 0)
 check("...anything else left alone: Compressor Opto, a non-reverb cell", e.r32(ARR3 + 4) == 4 and e.r32(ARR2 + 4) == 1)
 
+# ---- JOEBOX's filter fallback without bank 2 (apply.py's FILTER_FALLBACK, GRAINBOX 13). An older unit whose bank 2
+# was not live reset on every pad: stock's filter read the voice's rate at object +0x60 as a pointer (PC 0x0807636a).
+OBJ = 0x24070000
+seen = []
+e.stub(0x080762D8, lambda: seen.append((e.arg(0), e.arg(1), e.r32(e.arg(0) + 0x60), e.r32(e.arg(0) + 0x64))))
+e.uc.mem_write(OBJ + 0x60, struct.pack("<fI", 1.5, 7))
+live[0] = 0
+e.call("filter_process", OBJ, 0x24071000, PAD)
+check("bank 2 not live: stock's filter called with its own two pointers back at +0x60 / +0x64 (object + 4, + 0x18)",
+      seen == [(OBJ, 0x24071000, OBJ + 4, OBJ + 0x18)], [tuple(hex(x) for x in s_) for s_ in seen])
+check("...and JOEBOX's rate and machine state put back after it",
+      struct.unpack("<fI", e.uc.mem_read(OBJ + 0x60, 8)) == (1.5, 7), struct.unpack("<fI", e.uc.mem_read(OBJ + 0x60, 8)))
+live[0] = 1
+
 print(f"\n{fails} failure(s)" if fails else "\nall passed")
 sys.exit(1 if fails else 0)
