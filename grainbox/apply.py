@@ -31,7 +31,8 @@ def main():
         fail("usage: python3 grainbox/apply.py <joebox-dir>")
     j = os.path.abspath(sys.argv[1])
     src = os.path.join(j, "src")
-    for f in ("build.sh", "patch.py", "src/lfo.c", "src/master.c", "src/comp.c", "src/release.h", "patches/duck.py", "patches/comp.py"):
+    for f in ("build.sh", "patch.py", "src/lfo.c", "src/master.c", "src/comp.c", "src/release.h", "patches/duck.py", "patches/comp.py",
+              "patches/munchi.py"):
         if not os.path.exists(os.path.join(j, f)):
             fail(f"{j} does not look like a JOEBOX tree: no {f}")
 
@@ -68,11 +69,19 @@ def main():
     for site in ("0x0809423C", "0x080943B4"):
         if f'hook({site}, 0x08093EF6, "lfo_defaults")' not in duck:
             fail(f"patches/duck.py no longer hooks the pad defaults @{site} with lfo_defaults")
+    for need in ('hook(0x0804CE74, 0x08053164, "duck_block")', 'bytes.fromhex("10210091")', 'bytes.fromhex("102b")',
+                 'bytes.fromhex("1020")', "duck_source_names", "duck_source_codes"):
+        if need not in duck:
+            fail(f"patches/duck.py changed ({need} not found): the macros chain after its control tick and Source list")
+    munchi = open(os.path.join(j, "patches", "munchi.py")).read()
+    for need in ('hook(0x08098E72, 0x080A50FC, "munchi_list")', 'hook(0x08094494, 0x08093EF6, "munchi_defaults_last")'):
+        if need not in munchi:
+            fail(f"patches/munchi.py changed ({need} not found): the macros chain after it")
     if 'bytes.fromhex("6021")' not in duck:
         fail("JOEBOX changed the settings stores' size (patches/duck.py no longer makes them 96): check grainbox.py's 128")
 
     # ---- copy in
-    for f in ("gb_gran.c", "gb_dsp.c", "gb.h"):
+    for f in ("gb_gran.c", "gb_dsp.c", "gb_macro.c", "gb.h"):
         shutil.copy(os.path.join(GB, "src", f), src)
     shutil.copy(os.path.join(GB, "patches", "grainbox.py"), os.path.join(j, "patches"))
     shutil.copy(os.path.join(GB, "test_grainbox.py"), j)

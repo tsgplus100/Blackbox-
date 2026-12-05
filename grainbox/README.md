@@ -8,7 +8,7 @@ antes de compilar.
 Desde GRAINBOX 04 la base es **JOEBOX 2**. GRAINBOX 01–03 (sobre JOEBOX 1) siguen en `src/` y `patches/` de la raíz
 del repo, sin cambios.
 
-## Qué agrega (GRAINBOX 05)
+## Qué agrega (GRAINBOX 06)
 
 En los pads **Granular**, página Grain (la séptima perilla, la que estaba vacía):
 
@@ -23,6 +23,22 @@ Pensado para no cargar la CPU:
 - No reserva memoria nueva: su estado vive en el final libre del bloque del LFO de JOEBOX.
 - El cálculo vive en el banco 2 (`BBEXTRA.BIN`). Si falta, los pads Granular suenan como en stock en vez de fallar.
 
+### Macros (GRAINBOX 06)
+
+Cuatro perillas **Macro 1–4** (0–100 %) en el menú **FX → DLY → pestaña OUT**, después de Level, Low Cut y Output.
+Para usarlas, en la página MOD de cualquier pad elige **MAC1–MAC4** como Source y el parámetro que quieras como
+destino, con su Amount (puede ser negativo). Una macro puede mover cualquier cantidad de parámetros en cualquier
+cantidad de pads a la vez: por ejemplo, MAC1 abre el filtro de 3 pads, sube el envío a reverb de otro y baja Freeze
+del granular, todo con una perilla.
+
+- Se guardan con el proyecto (`macro1`–`macro4`), y las rutas MAC1–MAC4 de cada pad también (stock las guarda como
+  `mod5`–`mod8`).
+- Al girar una macro, su valor llega en ~20 ms, sin saltos.
+- Internamente son 4 de las 10 fuentes de modulación globales que el motor trae y el Blackbox nunca alimenta (las
+  entradas CV del modelo Eurorack). JOEBOX ya usa 4 para EXP1/EXP2/PUMP/LINR; las macros son las siguientes 4. Quedan
+  2 libres.
+- Costo de CPU: 4 lecturas de ajustes por bloque de audio, nada más.
+
 GRAINBOX 04 traía Pitch Rnd y Pitch Mode; en 05 se sacaron (no se usaban).
 
 Lo que **no** trae de GRAINBOX 03, a propósito: mi Stretch de Clip (JOEBOX 2 tiene el suyo), LFO 2/3, Insert e Input
@@ -36,6 +52,11 @@ estos nombres no cambien, un proyecto y sus CC siguen funcionando en cualquier v
 | Parámetro | Nombre guardado | Id interno | Desde |
 |---|---|---|---|
 | Freeze | `grainfreeze` | 0x192 | GRAINBOX 05 |
+| Macro 1 | `macro1` | 0x193 | GRAINBOX 06 |
+| Macro 2 | `macro2` | 0x195 | GRAINBOX 06 |
+| Macro 3 | `macro3` | 0x196 | GRAINBOX 06 |
+| Macro 4 | `macro4` | 0x13d | GRAINBOX 06 |
+| Fuentes MAC1–MAC4 | `mod5`–`mod8` (nombres de stock) | códigos 0x13–0x16 | GRAINBOX 06 |
 
 - **Los nombres no se cambian nunca.**
 - El id interno sí puede cambiar si una versión futura de JOEBOX lo ocupa. Ya pasó: JOEBOX 2 le dio 0x1c8–0x1cf a
@@ -67,9 +88,10 @@ puntos esperados: el almacén de 96 que ahora es 128, y la página Grain con Fre
 
 ### Si algo choca
 
-- **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` y `patches/grainbox.py` (`P_FREEZE`) y
+- **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
   agregarlo a la tabla de arriba. No hay que cambiar los nombres.
-- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 05 usan 57 035. Mover más código a
+- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 06 usan 57 699 (quedan 37 bytes: lo próximo tiene que ir al banco 2 o
+  reemplazar algo). Mover más código a
   `gb_dsp.c` (banco 2), o sacar algo de JOEBOX que no uses.
 - **Un sitio de enganche cambió:** `patch.py` dice la dirección. Hay que volver a encontrar la función en la versión
   nueva.
@@ -80,7 +102,8 @@ puntos esperados: el almacén de 96 que ahora es 128, y la página Grain con Fre
 |---|---|
 | `src/gb_gran.c` | Banco 1: los enganches (bloque del pad, CC, reset, registro, valores por defecto). |
 | `src/gb_dsp.c` | Banco 2: Freeze, el cabezal de cada voz frenado tras el bloque. |
+| `src/gb_macro.c` | Banco 1: las macros (tick del motor, página OUT del delay, valores por defecto, lista de fuentes). |
 | `src/gb.h` | Ids y el estado compartido. |
 | `patches/grainbox.py` | Los parches: dónde se engancha cada cosa. |
 | `apply.py`, `build.sh` | Aplican el paquete a un árbol de JOEBOX y lo compilan. |
-| `test_grainbox.py` | Pruebas en emulador (registro, página, Freeze 0/50/100 %, saltos, LFO, CC, reset). |
+| `test_grainbox.py` | Pruebas en emulador (registro, página, Freeze 0/50/100 %, saltos, LFO, CC, reset, macros). |

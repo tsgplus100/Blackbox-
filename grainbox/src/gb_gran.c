@@ -42,10 +42,10 @@ uint8_t *master_block(void);     /* master.c */
 int b2_live(void);               /* cpu.c: bank 2 holds this build's payload */
 void *lfo_source(const uint8_t *pad, int k);     /* lfo.c */
 #define GB_OFFSET (0x56800u + 0xc00u)            /* lfo.c's block (LFO_OFFSET, 0x1000 bytes), its last 0x400 */
-#define GB_MAGIC  0x47424632u                    /* "GBF2": the Freeze layout */
+#define GB_MAGIC  0x47424d33u                    /* "GBM3": Freeze + the macros */
 _Static_assert(sizeof(struct gb_state) <= 0x400, "gb_gran.c has the last 0x400 bytes of lfo.c's block");
 
-static struct gb_state *gb_state(void)
+struct gb_state *gb_state(void)
 {
     uint8_t *mem = master_block();
     if (!mem)
@@ -131,12 +131,14 @@ void gb_reset(uint8_t *obj)
 
 void comp_register(void *table, int param, int type, const char *label, int min, int max, const char *xml);
 void lfo_defaults(void *store, int param, int value);
+void gb_macro_register(void *table);   /* gb_macro.c */
 
 /* Replaces JOEBOX's bl comp_register @0x0808d350 (the global registration's Compressor row): ours after it */
 void gb_register(void *table, int param, int type, const char *label, int min, int max, const char *xml)
 {
     comp_register(table, param, type, label, min, max, xml);
     fw_register_num(table, P_FREEZE, TYPE_PCT, "Freeze:", 0, 1000, "grainfreeze");
+    gb_macro_register(table);
 }
 
 /* Replaces JOEBOX's bl lfo_defaults @0x0809423c and 0x080943b4 (the pad defaults' last add): ours after it */

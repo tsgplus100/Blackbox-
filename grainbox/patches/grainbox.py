@@ -1,4 +1,4 @@
-"""GRAINBOX overlay on JOEBOX: Freeze for Granular pads (src/gb_gran.c, src/gb_dsp.c).
+"""GRAINBOX overlay on JOEBOX: Freeze for Granular pads (src/gb_gran.c, src/gb_dsp.c) and four Macros (src/gb_macro.c).
 
 Apply after JOEBOX's patchsets and before `cave`:
   python3 patch.py solo slice duck chord cond filter cpu od comp seqfix fx2 munchi master fault grainbox cave
@@ -46,4 +46,18 @@ PATCHES = [
     # that size one (FUN_08093f20, FUN_080949e4). The arrays come from the permanent allocator once per cell.
     (0x08093F26, bytes.fromhex("6021"), bytes.fromhex("8021")),
     (0x080949F0, bytes.fromhex("6021"), bytes.fromhex("8021")),
+    # Macros (gb_macro.c): the engine's control tick, the FX settings list (OUT page), the delay cell's defaults
+    hook(0x0804CE74, sym["duck_block"], "gb_tick"),
+    hook(0x08098E72, sym["munchi_list"], "gb_list"),
+    hook(0x08094494, sym["munchi_defaults_last"], "gb_dly_defaults"),
+    # ... and the modulation Source list, JOEBOX's 16 + MAC1..MAC4 (the five places duck.py points at its arrays, and
+    # the three counts it made 16)
+    (0x0808CCC0, word(sym["duck_source_names"]), word(sym["gb_source_names"])),
+    (0x080B6964, word(sym["duck_source_names"]), word(sym["gb_source_names"])),
+    (0x0809A69C, word(sym["duck_source_codes"]), word(sym["gb_source_codes"])),
+    (0x080B696C, word(sym["duck_source_codes"]), word(sym["gb_source_codes"])),
+    (0x080B7B00, word(sym["duck_source_codes"]), word(sym["gb_source_codes"])),
+    (0x0808CB3E, bytes.fromhex("10210091"), bytes.fromhex("14210091")),   # registration count: movs r1,#16 -> #20
+    (0x080B67CC, bytes.fromhex("102b"), bytes.fromhex("142b")),           # knob page loop: cmp r3,#16 -> #20
+    (0x080B7994, bytes.fromhex("1020"), bytes.fromhex("1420")),           # modulation screen loop: movne r0,#16 -> #20
 ]
