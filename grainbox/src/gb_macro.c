@@ -37,6 +37,13 @@ typedef int (*cell_type_fn)(const void *store);
 #define P_OUT_CUT    0x14a
 #define P_OUT_DEST   0x148
 #define EASE         0.25f           /* per block (5.3 ms): ~20 ms to settle */
+typedef void (*set_fn)(void *store, int param, int value);
+#define fw_set           ((set_fn)FN(0x08093ecc))
+#define SETTINGS     ((void *)(0x24020088u + 0x8c90u))   /* app: global settings store */
+#define CELL_REVERB  0x4b
+#define P_COMP       0xb4            /* Compressor: Off, Stock, Glue .. Limit (7 = Smash, gone) */
+#define COMP_SMASH   7
+#define P_FX2_TYPE   0x198           /* the reverb's Type: Plate (1 = Room, gone) */
 
 /* the value float of each source object: engine + the dispatcher's offset + 4 (codes 0x13, 0x14, 0x15, 0x16) */
 static const uint16_t value_off[MACROS] = {0xd71c, 0xd6b8, 0xd654, 0xd5f0};
@@ -62,6 +69,18 @@ int gb_tick(uint8_t *engine, void *a, void *b)
             s->macro[k] = m;
             *(float *)(engine + value_off[k]) = m;
         }
+#ifndef GB_KEEP_SMASH_ROOM
+    /* Smash and Room are left out (apply.py): a setting or project saved with either goes back to Stock / Plate, so
+       the screen shows what plays (it plays that already: comp.c and fx2.c treat both as gone) */
+    if (fw_setting(SETTINGS, P_COMP) == COMP_SMASH)
+        fw_set(SETTINGS, P_COMP, 1);
+    for (unsigned row = 0; row < 5; row++) {
+        void *store = (void *)(APP_FX + row * 0x18u);
+        if (*(void **)store && (*(cell_type_fn *)*(void **)store)(store) == CELL_REVERB
+            && fw_setting(store, P_FX2_TYPE) != 0)
+            fw_set(store, P_FX2_TYPE, 0);
+    }
+#endif
     return duck_block(engine, a, b);
 }
 

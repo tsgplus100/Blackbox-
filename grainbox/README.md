@@ -8,7 +8,7 @@ antes de compilar.
 Desde GRAINBOX 04 la base es **JOEBOX 2**. GRAINBOX 01–03 (sobre JOEBOX 1) siguen en `src/` y `patches/` de la raíz
 del repo, sin cambios.
 
-## Qué agrega (GRAINBOX 06)
+## Qué agrega (GRAINBOX 07)
 
 En los pads **Granular**, página Grain (la séptima perilla, la que estaba vacía):
 
@@ -41,6 +41,18 @@ del granular, todo con una perilla.
 
 GRAINBOX 04 traía Pitch Rnd y Pitch Mode; en 05 se sacaron (no se usaban).
 
+### Qué se sacó de JOEBOX (GRAINBOX 07)
+
+**Smash** (modelo del compresor master) y **Room** (tipo de la reverb) se sacaron "por ahora", para liberar espacio de
+código: el banco 1 pasó de 37 a 901 bytes libres, y `BBEXTRA.BIN` quedó ~3,8 KB más chico.
+
+- El compresor queda Off, Stock, Glue, Punch, Opto, Squash, Limit. La reverb queda solo Plate.
+- Un proyecto o ajuste guardado con Smash vuelve a Stock, y uno con Room vuelve a Plate, en pantalla también.
+- Ojo: no consumían CPU salvo que estuvieran elegidos, así que sacarlos no cambia la estabilidad; solo libera espacio.
+- Para recuperarlos: en `apply.py`, `DROP_SMASH_ROOM = False`, y recompilar desde un JOEBOX limpio.
+- Son ediciones de una línea en `comp.c`, `fx2.c`, `master.c` y `build.sh` de JOEBOX, más borrar `smash.c` y
+  `fx2_room.c`. Cada una se verifica: si JOEBOX cambia ese texto, `apply.py` se detiene.
+
 Lo que **no** trae de GRAINBOX 03, a propósito: mi Stretch de Clip (JOEBOX 2 tiene el suyo), LFO 2/3, Insert e Input
 en pads Granular (JOEBOX los dejó fuera por CPU), Scan, Lvl Rnd, las escalas, PGM Out.
 
@@ -69,14 +81,14 @@ Hace falta `arm-none-eabi-gcc`, Python 3 con `unicorn capstone numpy`, y el firm
 ```sh
 git clone https://github.com/j3threejay/blackbox-mod joebox
 cp BLACKBOX-3.1.9.bin joebox/firmware/        # el stock, de https://1010music.com/downloads
-grainbox/build.sh joebox 05                   # aplica, compila, prueba y crea docs/blackbox-mod-grainbox-05.json
+grainbox/build.sh joebox 08                   # aplica, compila, prueba y crea docs/blackbox-mod-grainbox-08.json
 ```
 
 `build.sh` hace lo siguiente:
 1. `apply.py` revisa que la versión de JOEBOX deje espacio y no use nuestros ids. Si algo choca, se detiene con un
    mensaje.
-2. Copia el overlay dentro de la carpeta de JOEBOX. Lo único que edita de JOEBOX son dos líneas: el nombre en pantalla
-   (`release.h`) y `gb_dsp` en la lista del banco 2 (`build.sh`).
+2. Copia el overlay dentro de la carpeta de JOEBOX. Edita de JOEBOX el nombre en pantalla
+   (`release.h`), `gb_dsp` en la lista del banco 2 (`build.sh`) y, en 07, las líneas que sacan Smash y Room.
 3. Compila con el `build.sh` de JOEBOX.
 4. Aplica los parches de JOEBOX y luego `grainbox`, justo antes de `cave`. Cada parche verifica los bytes que
    reemplaza, así que si JOEBOX movió algo, falla en voz alta.
@@ -90,8 +102,7 @@ puntos esperados: el almacén de 96 que ahora es 128, y la página Grain con Fre
 
 - **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
   agregarlo a la tabla de arriba. No hay que cambiar los nombres.
-- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 06 usan 57 699 (quedan 37 bytes: lo próximo tiene que ir al banco 2 o
-  reemplazar algo). Mover más código a
+- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 07 usan 56 835 (quedan 901 bytes, gracias a sacar Smash y Room). Mover más código a
   `gb_dsp.c` (banco 2), o sacar algo de JOEBOX que no uses.
 - **Un sitio de enganche cambió:** `patch.py` dice la dirección. Hay que volver a encontrar la función en la versión
   nueva.
@@ -106,4 +117,4 @@ puntos esperados: el almacén de 96 que ahora es 128, y la página Grain con Fre
 | `src/gb.h` | Ids y el estado compartido. |
 | `patches/grainbox.py` | Los parches: dónde se engancha cada cosa. |
 | `apply.py`, `build.sh` | Aplican el paquete a un árbol de JOEBOX y lo compilan. |
-| `test_grainbox.py` | Pruebas en emulador (registro, página, Freeze 0/50/100 %, saltos, LFO, CC, reset, macros). |
+| `test_grainbox.py` | Pruebas en emulador (registro, página, Freeze 0/50/100 %, saltos, LFO, CC, reset, macros, sin Smash / Room). |

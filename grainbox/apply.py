@@ -3,7 +3,7 @@
   python3 grainbox/apply.py <joebox-dir>
 
 Copies src/gb_*.c, src/gb.h, patches/grainbox.py and test_grainbox.py in; names the release GRAINBOX (src/release.h);
-adds gb_dsp to bank 2 (build.sh's BANK2_SRCS). Those last two are the only JOEBOX files it edits, one line each.
+adds gb_dsp to bank 2 (build.sh's BANK2_SRCS); with DROP_SMASH_ROOM, the checked one-line edits below (SMASH_ROOM_EDITS).
 Then checks, and stops before anything is built if one fails:
   - the parameter ids (gb.h) are not in JOEBOX's sources;
   - the state's place (the last 0x400 bytes of lfo.c's 0x1000-byte block) is past what lfo.c's state uses;
@@ -24,6 +24,68 @@ GB = os.path.dirname(os.path.abspath(__file__))
 
 def fail(msg):
     sys.exit(f"grainbox: {msg}")
+
+
+# GRAINBOX 07: the master compressor's Smash model and the reverb's Room type are left out, to free code space. Set
+# to False (and rebuild from a clean JOEBOX tree) to have them back exactly as JOEBOX ships them.
+DROP_SMASH_ROOM = True
+
+# (file, JOEBOX's text, ours). Each must be in the file exactly once, or (rebuilding an applied tree) ours already is.
+SMASH_ROOM_EDITS = [
+    # Smash: the list shows Off .. Limit. The array keeps "Smash" at 7, so an old setting of 7 still has a name until
+    # gb_tick puts it back to Stock; 7 takes Stock's branch, which leaves Smash's own branch dead (the compiler drops it).
+    ("src/comp.c", "b2_present() ? comp_names : comp_names_none, 3 + MODELS, xml);",
+     "b2_present() ? comp_names : comp_names_none, 2 + MODELS, xml);   /* GRAINBOX: no Smash */"),
+    ("src/comp.c",
+     '    fw_register_num(table, PARAM_SMASH_DEPTH, TYPE_PCT, "Depth:", 0, 1000, "smashdepth");\n'
+     '    fw_register_num(table, PARAM_SMASH_TIME, TYPE_PCT, "Time:", 0, 1000, "smashtime");\n',
+     "    /* GRAINBOX: no Smash Depth / Time */\n"),
+    ("src/comp.c",
+     "    fw_store_add(store, PARAM_SMASH_DEPTH, 500);\n"
+     "    fw_store_add(store, PARAM_SMASH_TIME, 500);\n",
+     "    /* GRAINBOX: no Smash defaults */\n"),
+    ("src/comp.c", "    if (model < 2 || model > MODEL_SMASH) {",
+     "    if (model < 2 || model >= MODEL_SMASH) {   /* GRAINBOX: Smash runs as Stock */"),
+    ("src/master.c",
+     "static const uint16_t page_smash[] = {P_COMP, P_SMASH_DEPTH, P_SMASH_TIME, P_THRESH, P_CLIPPER, P_CLIP, P_SHAPE, 0};\n",
+     "/* GRAINBOX: no Smash page */\n"),
+    ("src/master.c", "fw_setting(SETTINGS, P_COMP) == COMP_SMASH ? page_smash : page_comp;", "page_comp;"),
+    # Room: the Type list is Plate alone, Room's four knobs are neither registered nor defaulted, and any Type but
+    # Plate plays the plate (Room's branch is dead: the compiler drops it)
+    ("src/fx2.c", "b2_present() ? fx2_names : fx2_names_none, ALGS, xml);",
+     "b2_present() ? fx2_names : fx2_names_none, 1, xml);   /* GRAINBOX: no Room */"),
+    ("src/fx2.c",
+     '    fw_register_num(table, P_SIZE, TYPE_PCT, "Size:", 0, 1000, "roomsize");\n'
+     '    fw_register_num(table, P_MOD, TYPE_PCT, "Mod:", 0, 1000, "roommod");\n'
+     '    fw_register_num(table, P_EARLY, TYPE_PCT, "Early:", 0, 1000, "roomearly");\n'
+     '    fw_register_num(table, P_WIDTH, TYPE_PCT, "Width:", 0, 1000, "roomwidth");\n',
+     "    /* GRAINBOX: no Room knobs */\n"),
+    ("src/fx2.c",
+     "    fw_store_add(store, P_SIZE, 500);\n"
+     "    fw_store_add(store, P_MOD, 300);\n"
+     "    fw_store_add(store, P_EARLY, 500);\n"
+     "    fw_store_add(store, P_WIDTH, 1000);\n",
+     "    /* GRAINBOX: no Room defaults */\n"),
+    ("src/fx2.c", "    if (alg >= ALGS || (alg == ALG_ROOM && !b2_live()))",
+     "    if (alg != ALG_PLATE)   /* GRAINBOX: no Room */"),
+    # their bank 2 code goes too (nothing else calls it; the link fails if something still did)
+    ("build.sh", " rev4 smash relapse ", " rev4 relapse "),
+    ("build.sh", " transient fx2_room compm ", " transient compm "),
+]
+
+
+def drop_smash_room(j):
+    for f, old, new in SMASH_ROOM_EDITS:
+        p = os.path.join(j, f)
+        t = open(p).read()
+        n = t.count(old)
+        if n == 1:
+            open(p, "w").write(t.replace(old, new))
+        elif n or new not in t:
+            fail(f"{f} changed ({old.strip()[:60]!r} found {n} times): Smash / Room can not be taken out safely")
+    for f in ("src/smash.c", "src/fx2_room.c"):
+        if os.path.exists(os.path.join(j, f)):
+            os.remove(os.path.join(j, f))
 
 
 def main():
@@ -80,9 +142,16 @@ def main():
     if 'bytes.fromhex("6021")' not in duck:
         fail("JOEBOX changed the settings stores' size (patches/duck.py no longer makes them 96): check grainbox.py's 128")
 
+    # ---- Smash and Room out (GRAINBOX 07, "por ahora")
+    if DROP_SMASH_ROOM:
+        drop_smash_room(j)
+
     # ---- copy in
     for f in ("gb_gran.c", "gb_dsp.c", "gb_macro.c", "gb.h"):
         shutil.copy(os.path.join(GB, "src", f), src)
+    if not DROP_SMASH_ROOM:
+        with open(os.path.join(src, "gb.h"), "a") as h:
+            h.write("#define GB_KEEP_SMASH_ROOM 1\n")
     shutil.copy(os.path.join(GB, "patches", "grainbox.py"), os.path.join(j, "patches"))
     shutil.copy(os.path.join(GB, "test_grainbox.py"), j)
 

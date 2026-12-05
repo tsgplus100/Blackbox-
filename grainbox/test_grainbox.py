@@ -43,7 +43,15 @@ STATE = 0xC0000000 + 0x56800 + 0xC00
 
 # ---- registration: JOEBOX's whole global chain (comp_register), then ours, each id once
 regs = []
-e.stub(0x0808C0D8, lambda: regs.append((e.arg(1), e.cstr(e.arg(2)), None, e.cstr(sp(1)))))
+lists = []   # (param, count, names) of each list registered
+
+
+def reg_list():
+    regs.append((e.arg(1), e.cstr(e.arg(2)), None, e.cstr(sp(1))))
+    lists.append((e.arg(1), sp(0), [e.cstr(e.r32(e.arg(3) + 4 * i)) for i in range(min(sp(0), 16))]))
+
+
+e.stub(0x0808C0D8, reg_list)
 e.stub(0x0808C12C, lambda: regs.append((e.arg(1), e.cstr(e.arg(3)), (sp(0), sp(1)), e.cstr(sp(2)))))
 e.stub(0x0808C102, lambda: regs.append((e.arg(1), "", None, "")))
 TEXT = 0x24070000
@@ -284,6 +292,44 @@ e.stub(0x08093EF6, lambda: added.append((e.arg(1), e.arg(2))))
 e.stub(e.sym["munchi_defaults_last"], lambda: added.append(("joebox", e.arg(1))))
 e.call("gb_dly_defaults", DLY, 0x1D3, 0)
 check("delay cell defaults: JOEBOX's last add, then the four macros at 0", added == [("joebox", 0x1D3)] + [(m, 0) for m in MACRO_IDS], added)
+
+# ---- Smash and Room left out (apply.py, GRAINBOX 07)
+check("Smash and Room are not in the image (comp.c's and fx2.c's branches to them are gone, and their bank 2 code)",
+      not any(k in e.sym for k in ("smash_block", "smash_reset", "room", "page_smash")))
+check("Smash's Depth / Time are no longer registered", not {0x1EA, 0x1EB} & set(ids), [hex(i) for i in ids if i in (0x1EA, 0x1EB)])
+check("Compressor: Off, Stock, Glue, Punch, Opto, Squash, Limit (no Smash)",
+      [x[2] for x in lists if x[0] == 0xB4] == [["Off", "Stock", "Glue", "Punch", "Opto", "Squash", "Limit"]], lists[:1])
+lists.clear()
+regs.clear()
+e.stub(0x0808C0D8, reg_list)        # this emulator is the second one (Freeze's): the registrars stubbed again
+e.stub(0x0808C12C, lambda: regs.append((e.arg(1), e.cstr(e.arg(3)), (sp(0), sp(1)), e.cstr(sp(2)))))
+e.stub(e.sym["b2_present"], value=1)
+e.uc.mem_write(TEXT, b"Compressor:\0\0\0\0\0comp\0")
+e.uc.mem_write(STACK, struct.pack("<II", 2, TEXT + 16))
+e.call("fx2_register", 0x24001000, 0x198, TEXT, 0x080CEA68)
+check("reverb Type: Plate alone, and none of Room's four knobs",
+      [x[2] for x in lists] == [["Plate"]] and not {0x1D7, 0x1D8, 0x1D9, 0x1DA} & {r[0] for r in regs}, (lists, regs))
+added.clear()
+e.call("fx2_defaults_last", DLY, 0x1D2, 500)
+check("reverb defaults: no Room knobs (Damping, then FX OUT's)", not {0x1D7, 0x1D8, 0x1D9, 0x1DA} & {a[0] for a in added}, added)
+e.stub(0x08093EF6)
+
+# an old project / settings with Smash or Room: back to Stock / Plate, on screen too (the next block)
+SETTINGS = 0x24020088 + 0x8C90
+ARR3 = 0x24075000
+e.uc.mem_write(ARR3, struct.pack("<HHIHHI", 0xB4, 0, 7, 0x1D0, 0, 0))
+e.w32(SETTINGS + 4, ARR3)
+e.uc.mem_write(SETTINGS + 10, struct.pack("<H", 2))
+celltype[0] = 0x4B
+dstore([(0x198, 1), (0x1D2, 500)])
+e.call("gb_tick", ENGINE, 0, 0)
+check("Compressor saved as Smash: set back to Stock", e.r32(ARR3 + 4) == 1, e.r32(ARR3 + 4))
+check("reverb Type saved as Room: set back to Plate", e.r32(ARR2 + 4) == 0, e.r32(ARR2 + 4))
+e.uc.mem_write(ARR3 + 4, struct.pack("<I", 4))
+celltype[0] = 0x26
+dstore([(0x198, 1), (0x1D2, 500)])
+e.call("gb_tick", ENGINE, 0, 0)
+check("...anything else left alone: Compressor Opto, a non-reverb cell", e.r32(ARR3 + 4) == 4 and e.r32(ARR2 + 4) == 1)
 
 print(f"\n{fails} failure(s)" if fails else "\nall passed")
 sys.exit(1 if fails else 0)
