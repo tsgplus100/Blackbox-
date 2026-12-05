@@ -8,13 +8,25 @@ antes de compilar.
 Desde GRAINBOX 04 la base es **JOEBOX 2**. GRAINBOX 01–03 (sobre JOEBOX 1) siguen en `src/` y `patches/` de la raíz
 del repo, sin cambios.
 
-## Qué agrega (GRAINBOX 07)
+## Qué agrega (GRAINBOX 08)
 
-En los pads **Granular**, página Grain (la séptima perilla, la que estaba vacía):
+En los pads **Granular**, página Grain (las perillas 7 y 8, que estaban vacías):
 
 | Perilla | Qué hace |
 |---|---|
 | **Freeze** | 0–100 %: cuánto se frena el cabezal de lectura. 100 % = congelado: como poner Speed en 0 pero sin tocar Speed, los granos siguen saliendo del mismo punto. 50 % = a media velocidad. 0 % = normal. Se puede modular: LFO, LFO2, LFO3, ENV, VEL, KEY y **CC** (página MOD del pad), para congelar y soltar en vivo con un controlador. |
+| **Scan** (GRAINBOX 08) | 0–100 % del sample: corre el punto donde lee cada grano, dando la vuelta al sample. Con Freeze al 100 % el cabezal queda quieto y Scan decide dónde leen los granos; con un LFO en Scan, los granos recorren el sample. |
+
+**Modulación de los parámetros de grano (GRAINBOX 08):** Grain Size, Density, Window, Pan Rnd, Freeze y Scan tienen
+página MOD. Fuentes: VEL, KEY, LFO, LFO2, LFO3, ENV, **CC**, EXP1–LINR y MAC1–MAC4. Amount 100 % = todo el recorrido
+de la perilla, y también puede ser negativo.
+- Size, Window, Pan Rnd y Scan se aplican a cada grano al nacer; cada grano conserva lo que tenía al empezar.
+- Density se aplica una vez por bloque de audio por pad, igual que si giraras la perilla.
+- Si un pad no tiene nada ruteado y Scan está en 0, cada grano cuesta lo mismo que en stock más una revisión de su lista
+  de rutas. El cálculo vive en el banco 2.
+- Las rutas por CC / EXP / MAC de todos los pads comparten una lista de 32 (stock no tiene dónde guardarlas para estos
+  parámetros). Si se llenara, las siguientes rutas por CC no harían efecto; las de VEL/KEY/LFO/ENV no tienen límite
+  propio (son las 8 del pad).
 
 Pensado para no cargar la CPU:
 - Lee la perilla una vez por bloque de audio y por pad, no en cada grano.
@@ -23,9 +35,26 @@ Pensado para no cargar la CPU:
 - No reserva memoria nueva: su estado vive en el final libre del bloque del LFO de JOEBOX.
 - El cálculo vive en el banco 2 (`BBEXTRA.BIN`). Si falta, los pads Granular suenan como en stock en vez de fallar.
 
-### Macros (GRAINBOX 06)
+### Macros (GRAINBOX 06, en el Mixer desde 08)
 
-Cuatro perillas **Macro 1–4** (0–100 %) en el menú **FX → DLY → pestaña OUT**, después de Level, Low Cut y Output.
+**En el Mixer (GRAINBOX 08):** los 4 faders de los costados de la pantalla MIX son ahora Macro 1–4 (rotulados M1–M4),
+y cada perilla física mueve el fader que tiene al lado:
+
+| Perilla | Fader | Macro |
+|---|---|---|
+| arriba izquierda | izquierda arriba | Macro 1 |
+| abajo izquierda | izquierda abajo | Macro 2 |
+| arriba derecha | derecha arriba | Macro 3 |
+| abajo derecha | derecha abajo | Macro 4 |
+
+- Cada clic de perilla mueve un 2 %. También se pueden arrastrar con el dedo.
+- Funciona igual en las pantallas Mute y Solo (MIX), así que puedes mutear pads y mover macros a la vez.
+- A cambio, en el Mixer ya no están el Level y el Pan del pad seleccionado (los dos faders de la derecha) ni sus
+  perillas. Se siguen ajustando en la página del pad.
+- No lo he podido ver en pantalla: está armado leyendo el firmware y probado en emulador. Si un fader queda raro o una
+  perilla mueve la macro equivocada, avísame.
+
+Las mismas cuatro macros siguen también en **FX → DLY → pestaña OUT**, después de Level, Low Cut y Output.
 Para usarlas, en la página MOD de cualquier pad elige **MAC1–MAC4** como Source y el parámetro que quieras como
 destino, con su Amount (puede ser negativo). Una macro puede mover cualquier cantidad de parámetros en cualquier
 cantidad de pads a la vez: por ejemplo, MAC1 abre el filtro de 3 pads, sube el envío a reverb de otro y baja Freeze
@@ -64,6 +93,7 @@ estos nombres no cambien, un proyecto y sus CC siguen funcionando en cualquier v
 | Parámetro | Nombre guardado | Id interno | Desde |
 |---|---|---|---|
 | Freeze | `grainfreeze` | 0x192 | GRAINBOX 05 |
+| Scan | `grainscan` | 0x18a | GRAINBOX 08 |
 | Macro 1 | `macro1` | 0x193 | GRAINBOX 06 |
 | Macro 2 | `macro2` | 0x195 | GRAINBOX 06 |
 | Macro 3 | `macro3` | 0x196 | GRAINBOX 06 |
@@ -95,14 +125,16 @@ grainbox/build.sh joebox 08                   # aplica, compila, prueba y crea d
 5. Corre `test_grainbox.py`.
 6. Genera el parche de release.
 
-Además conviene correr las pruebas propias de JOEBOX sobre la imagen resultante. `test_lfo.py` va a fallar en dos
-puntos esperados: el almacén de 96 que ahora es 128, y la página Grain con Freeze.
+Además conviene correr las pruebas propias de JOEBOX sobre la imagen resultante. Fallan solo puntos esperados: `test_lfo.py` (almacén de
+96 → 128, página Grain con Freeze y Scan), `test_duck.py` (lista de fuentes de 20), `test_meter.py` (el slot del Mixer
+ahora es nuestro y llama al de JOEBOX) y, por sacar Smash y Room, `test_comp`, `test_fx2`, `test_master`, `test_prism`
+y `test_smash`.
 
 ### Si algo choca
 
-- **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
+- **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_SCAN`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
   agregarlo a la tabla de arriba. No hay que cambiar los nombres.
-- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 07 usan 56 835 (quedan 901 bytes, gracias a sacar Smash y Room). Mover más código a
+- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 08 usan 57 635 (quedan 101 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
   `gb_dsp.c` (banco 2), o sacar algo de JOEBOX que no uses.
 - **Un sitio de enganche cambió:** `patch.py` dice la dirección. Hay que volver a encontrar la función en la versión
   nueva.
@@ -112,9 +144,9 @@ puntos esperados: el almacén de 96 que ahora es 128, y la página Grain con Fre
 | Archivo | Qué es |
 |---|---|
 | `src/gb_gran.c` | Banco 1: los enganches (bloque del pad, CC, reset, registro, valores por defecto). |
-| `src/gb_dsp.c` | Banco 2: Freeze, el cabezal de cada voz frenado tras el bloque. |
-| `src/gb_macro.c` | Banco 1: las macros (tick del motor, página OUT del delay, valores por defecto, lista de fuentes). |
+| `src/gb_dsp.c` | Banco 2: Freeze, Scan y la modulación de Size, Density, Window y Pan Rnd. |
+| `src/gb_macro.c` | Banco 1: las macros (tick del motor, faders y perillas del Mixer, página OUT del delay, valores por defecto, lista de fuentes). |
 | `src/gb.h` | Ids y el estado compartido. |
 | `patches/grainbox.py` | Los parches: dónde se engancha cada cosa. |
 | `apply.py`, `build.sh` | Aplican el paquete a un árbol de JOEBOX y lo compilan. |
-| `test_grainbox.py` | Pruebas en emulador (registro, página, Freeze 0/50/100 %, saltos, LFO, CC, reset, macros, sin Smash / Room). |
+| `test_grainbox.py` | Pruebas en emulador (registro, página, Freeze 0/50/100 %, saltos, LFO, CC, reset, macros, Mixer, Scan, modulación de grano, sin Smash / Room). |

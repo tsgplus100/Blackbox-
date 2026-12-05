@@ -11,6 +11,11 @@
  *           0x16, the engine's dispatcher FUN_080519e0): once a block their value is the knob's, eased over ~20 ms so
  *           a turn never steps. Routing, per-slot amount and preset save / load of the routings are stock's.
  *
+ *   Mixer:  the Mixer screen's four side faders (left top / bottom, right top / bottom) show Macro 1..4, and the four
+ *           knobs turn them, each the fader beside it: top-left Macro 1, bottom-left 2, top-right 3, bottom-right 4.
+ *           A finger on a fader sets it too. So pads can be muted (MIX: the Mute / Solo screens) while the macros are
+ *           played. Stock's two right-hand faders (the selected pad's Level and Pan) and their knobs are given up.
+ *
  * Hooks, each chained after JOEBOX's own at the same site: the engine's control tick (duck_block), the FX settings
  * list (munchi_list: the OUT page gets the four knobs), the delay cell's defaults (munchi_defaults_last), and the
  * Source list (JOEBOX's 16 entries + MAC1..MAC4: test_grainbox.py checks the first 16 against JOEBOX's own).
@@ -82,6 +87,99 @@ int gb_tick(uint8_t *engine, void *a, void *b)
     }
 #endif
     return duck_block(engine, a, b);
+}
+
+/* ---- the Mixer screen (view vtable 0x080f0f10) ---- */
+
+typedef void (*fader_set_fn)(void *fader, int param, int value);
+typedef void (*text_fn)(void *label, const char *text);
+typedef int (*view_msg_fn)(uint8_t *view, const void *msg);
+typedef void (*view_fn)(uint8_t *view, void *arg);
+#define fw_fader_set   ((fader_set_fn)FN(0x080c20d0))   /* a side fader: its parameter (range, label) and value */
+#define fw_text        ((text_fn)FN(0x080c3b98))
+#define fw_mix_msg     ((view_msg_fn)FN(0x080b5c70))     /* stock's handler, vtable +0x34 */
+#define fw_mix_notify  ((view_msg_fn)FN(0x080b5a4c))     /* stock's, vtable +0x30: what the view's children post */
+#define MSG_KNOB       0x32          /* +0xc knob 0..3 (0 top-left, 1 bottom-left, 2 top-right, 3 bottom-right), +0x10 counts */
+#define MSG_SET        0x6e          /* a fader dragged: +0xc parameter, +0x10 value */
+#define FADER_PARAM    0x3e
+#define FADER_TEXT     0x54          /* the fader's caption */
+#define COUNTS         20            /* knob counts per per-mille step: 400 a detent = 2 % */
+void meter_view_tick(uint8_t *view, void *arg);   /* JOEBOX's meter.c, on vtable slot 0 */
+
+/* the fader beside each knob: left top, left bottom, right top, right bottom (stock laid them out at y 111 / 1, the
+   GUI's y running up) */
+static const uint16_t fader_off[MACROS] = {0x2c48, 0x2cf4, 0x2da0, 0x2e4c};
+
+static int macro_value(int k)
+{
+    int v = fw_setting((const void *)APP_FX, macro_id[k]);
+    return v > 0 && v <= 1000 ? v : 0;
+}
+
+/* Put each macro on its fader where it is not there already (stock puts the selected pad's Level / Pan back on the
+   right-hand two whenever a pad is selected) or the value moved; a fader not touched costs no redraw. */
+static void faders(uint8_t *view, struct gb_state *s)
+{
+    static const char *const caption[MACROS] = {"M1", "M2", "M3", "M4"};
+    for (int k = 0; k < MACROS; k++) {
+        uint8_t *f = view + fader_off[k];
+        int v = macro_value(k);
+        int mine = *(const uint16_t *)(f + FADER_PARAM) == macro_id[k];
+        if (mine && s->mix_shown[k] == v)
+            continue;
+        fw_fader_set(f, macro_id[k], v);
+        s->mix_shown[k] = (int16_t)v;
+        if (!mine)
+            fw_text(f + FADER_TEXT, caption[k]);
+    }
+}
+
+static void macro_set(int k, int v)
+{
+    fw_set((void *)APP_FX, macro_id[k], v < 0 ? 0 : v > 1000 ? 1000 : v);
+}
+
+/* Replaces the Mixer view's vtable +0x34 (0x080f0f44): the four knobs turn the macros; everything else is stock's */
+int gb_mix_msg(uint8_t *view, const uint8_t *msg)
+{
+    struct gb_state *s = gb_state();
+    if (s && *(const uint16_t *)msg == MSG_KNOB) {
+        unsigned k = (unsigned)*(const int16_t *)(msg + 0xc);
+        if (k < MACROS) {
+            int n = s->mix_rem[k] + *(const int16_t *)(msg + 0x10);
+            s->mix_rem[k] = (int16_t)(n % COUNTS);
+            macro_set((int)k, macro_value((int)k) + n / COUNTS);
+            faders(view, s);
+            return 0;
+        }
+    }
+    int r = fw_mix_msg(view, msg);
+    if (s)
+        faders(view, s);
+    return r;
+}
+
+/* Replaces the Mixer view's vtable +0x30 (0x080f0f40): a macro fader dragged sets the macro, and goes no further */
+int gb_mix_notify(uint8_t *view, const uint8_t *msg)
+{
+    if (*(const uint16_t *)msg == MSG_SET) {
+        unsigned param = *(const uint32_t *)(msg + 0xc);
+        for (int k = 0; k < MACROS; k++)
+            if (param == macro_id[k]) {
+                macro_set(k, *(const int32_t *)(msg + 0x10));
+                return 0;
+            }
+    }
+    return fw_mix_notify(view, msg);
+}
+
+/* Replaces JOEBOX's meter_view_tick on the Mixer view's vtable slot 0 (every frame): theirs, then the faders */
+void gb_mix_tick(uint8_t *view, void *arg)
+{
+    struct gb_state *s;
+    meter_view_tick(view, arg);
+    if ((s = gb_state()) != 0)
+        faders(view, s);
 }
 
 /* Replaces JOEBOX's bl munchi_list @0x08098e72 (an FX cell's settings list, built for the knob screen). When it is

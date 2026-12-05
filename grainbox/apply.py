@@ -94,7 +94,7 @@ def main():
     j = os.path.abspath(sys.argv[1])
     src = os.path.join(j, "src")
     for f in ("build.sh", "patch.py", "src/lfo.c", "src/master.c", "src/comp.c", "src/release.h", "patches/duck.py", "patches/comp.py",
-              "patches/munchi.py"):
+              "patches/munchi.py", "patches/solo.py"):
         if not os.path.exists(os.path.join(j, f)):
             fail(f"{j} does not look like a JOEBOX tree: no {f}")
 
@@ -139,6 +139,9 @@ def main():
     for need in ('hook(0x08098E72, 0x080A50FC, "munchi_list")', 'hook(0x08094494, 0x08093EF6, "munchi_defaults_last")'):
         if need not in munchi:
             fail(f"patches/munchi.py changed ({need} not found): the macros chain after it")
+    solo = open(os.path.join(j, "patches", "solo.py")).read()
+    if 'word(sym["meter_view_tick"] | 1)' not in solo or "0x080F0F10" not in solo:
+        fail("patches/solo.py no longer puts meter_view_tick on the Mixer view's slot 0: the Mixer macros chain after it")
     if 'bytes.fromhex("6021")' not in duck:
         fail("JOEBOX changed the settings stores' size (patches/duck.py no longer makes them 96): check grainbox.py's 128")
 

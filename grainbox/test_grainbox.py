@@ -306,7 +306,7 @@ def attach(pad_, src, target, slot, amount):
     e.call("gb_attach", pad_, src, target, slot)
 
 
-EXT = STATE + 8 + 128 + 32 + 64 + 16 + 4 + 128
+EXT = STATE + 8 + 128 + 32 + 64 + 16 + 8 + 8 + 4 + 128
 def exts():
     out = []
     for k in range(32):
@@ -445,6 +445,64 @@ e.stub(0x08093EF6, lambda: added.append((e.arg(1), e.arg(2))))
 e.stub(e.sym["munchi_defaults_last"], lambda: added.append(("joebox", e.arg(1))))
 e.call("gb_dly_defaults", DLY, 0x1D3, 0)
 check("delay cell defaults: JOEBOX's last add, then the four macros at 0", added == [("joebox", 0x1D3)] + [(m, 0) for m in MACRO_IDS], added)
+
+# ---- Macros on the Mixer screen: the four side faders and knobs
+for at, was, name in ((0x080F0F10, None, "gb_mix_tick"), (0x080F0F40, 0x080B5A4D, "gb_mix_notify"), (0x080F0F44, 0x080B5C71, "gb_mix_msg")):
+    check(f"Mixer view vtable @{at:#x} -> {name}", struct.unpack("<I", img[at - BASE:at - BASE + 4])[0] == e.sym[name] | 1
+          and (was is None or struct.unpack("<I", stock[at - BASE:at - BASE + 4])[0] == was))
+VIEW = 0x24050000
+e.uc.mem_write(VIEW, bytes(0x3000))
+FADERS = [VIEW + o for o in (0x2C48, 0x2CF4, 0x2DA0, 0x2E4C)]
+fset, ftext, stockmsg, stocknote, mtick = [], [], [], [], []
+e.stub(0x080C20D0, lambda: (fset.append((e.arg(0), e.arg(1), e.arg(2))), e.uc.mem_write(e.arg(0) + 0x3E, struct.pack("<H", e.arg(1)))))
+e.stub(0x080C3B98, lambda: ftext.append((e.arg(0), e.cstr(e.arg(1)))))
+e.stub(0x080B5C70, lambda: (stockmsg.append(e.r16(e.arg(1))), e.uc.mem_write(FADERS[2] + 0x3E, struct.pack("<H", 4)), e.ret(0x11)))
+e.stub(0x080B5A4C, lambda: (stocknote.append(e.r16(e.arg(1))), e.ret(1)))
+e.stub(e.sym["meter_view_tick"], lambda: mtick.append(e.arg(0)))
+MSG = 0x24060000
+
+
+def knob(k, counts):
+    e.uc.mem_write(MSG, struct.pack("<HHIIhhhh", 0x32, 0, 0, 0, k, 0, counts, 0))
+    return e.call("gb_mix_msg", VIEW, MSG)
+
+
+def mvalues():
+    return [e.r32(ARR2 + 8 * i + 4) for i in range(4)]
+
+
+dstore([(MACRO_IDS[0], 0), (MACRO_IDS[1], 500), (MACRO_IDS[2], 990), (MACRO_IDS[3], 10)])
+e.call("gb_mix_tick", VIEW, 0)
+check("Mixer tick: JOEBOX's meter tick first, then the four faders get Macro 1..4 and their values",
+      mtick == [VIEW] and fset == [(FADERS[k], MACRO_IDS[k], v) for k, v in enumerate((0, 500, 990, 10))], fset)
+check("...captioned M1..M4", ftext == [(FADERS[k] + 0x54, f"M{k + 1}") for k in range(4)], ftext)
+fset.clear(); ftext.clear()
+e.call("gb_mix_tick", VIEW, 0)
+check("...the next frame, nothing moved: no fader touched (no redraw)", fset == [] and ftext == [], fset)
+knob(0, 400)
+check("top-left knob, one detent: Macro 1 up 2 %, its fader follows, stock's Level knob not reached",
+      mvalues()[0] == 20 and fset == [(FADERS[0], MACRO_IDS[0], 20)] and stockmsg == [], (mvalues(), fset))
+knob(1, -800)
+check("bottom-left knob, two detents back: Macro 2 down 4 %", mvalues()[1] == 460)
+knob(2, 1200)
+check("top-right knob: Macro 3 stops at 100 %", mvalues()[2] == 1000)
+knob(3, -4000)
+check("bottom-right knob: Macro 4 stops at 0", mvalues()[3] == 0)
+knob(0, 15); knob(0, 15)
+check("small turns add up: 30 counts = one step, the rest kept", mvalues()[0] == 21, mvalues())
+fset.clear()
+e.uc.mem_write(MSG, struct.pack("<HH", 0x63, 0))
+r = e.call("gb_mix_msg", VIEW, MSG)
+check("another message (a pad selected): stock's handler, and the macro fader it took for Level is given back at once",
+      stockmsg == [0x63] and fset == [(FADERS[2], MACRO_IDS[2], 1000)] and ftext[-1] == (FADERS[2] + 0x54, "M3"), (stockmsg, fset))
+e.uc.mem_write(MSG, struct.pack("<HHIHHII", 0x6E, 0, 0, 0, 0, MACRO_IDS[1], 730))
+e.call("gb_mix_notify", VIEW, MSG)
+check("a finger on the Macro 2 fader: Macro 2 set, stock not told", mvalues()[1] == 730 and stocknote == [], (mvalues(), stocknote))
+e.uc.mem_write(MSG, struct.pack("<HHIHHII", 0x6E, 0, 0, 0, 0, 4, 730))
+e.call("gb_mix_notify", VIEW, MSG)
+e.uc.mem_write(MSG, struct.pack("<HH", 0x3C, 0))
+e.call("gb_mix_notify", VIEW, MSG)
+check("...any other fader or message: stock's", stocknote == [0x6E, 0x3C] and mvalues()[1] == 730, stocknote)
 
 # ---- Smash and Room left out (apply.py, GRAINBOX 07)
 check("Smash and Room are not in the image (comp.c's and fx2.c's branches to them are gone, and their bank 2 code)",

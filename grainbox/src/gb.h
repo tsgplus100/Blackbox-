@@ -37,6 +37,8 @@ struct gb_state {
     uint16_t freeze[16];         /* the Freeze knob, per pad, read once a block */
     float scan[16];              /* the Scan knob, per pad, 0..1, read once a block */
     float macro[MACROS];         /* gb_macro.c: each macro's value as last written, eased toward its knob */
+    int16_t mix_shown[MACROS];   /* gb_macro.c: the value each Mixer fader was last given */
+    int16_t mix_rem[MACROS];     /* gb_macro.c: knob counts not yet worth a step */
     uint32_t dens_on;            /* bit per pad: its density is being moved */
     float dens_knob[16];         /* the density the knob (or a preset) set */
     float dens_wrote[16];        /* the density written here last, to tell the knob's own changes from ours */
