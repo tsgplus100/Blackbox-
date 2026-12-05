@@ -109,6 +109,8 @@ typedef void (*add_child_fn)(uint8_t *parent, uint8_t *child);
 #define FADER_TEXT     0x54          /* the fader's caption */
 #define COUNTS         20            /* knob counts per per-mille step: 400 a detent = 2 % */
 void meter_view_tick(uint8_t *view, void *arg);   /* JOEBOX's meter.c, on vtable slot 0 */
+void meter_view_draw(uint8_t *view, uint8_t *dc);  /* JOEBOX's meter.c, on vtable slot 1 */
+int b2_live(void);
 
 /* the fader beside each knob: left top, left bottom, right top, right bottom (stock laid them out at y 111 / 1, the
    GUI's y running up). Stock builds and places these four faders (30 x 109 px, the side strips) but never adds them
@@ -136,14 +138,10 @@ static void faders(uint8_t *view, struct gb_state *s)
         if (mine && s->mix_shown[k] == v)
             continue;
         fw_fader_set(f, macro_id[k], v);
+        if (!mine)
+            fw_text(f + FADER_TEXT, "");             /* the caption box stays empty: gb_mix_draw puts the line in it */
         s->mix_shown[k] = (int16_t)v;
-        char b[4], *c = b + 3;                       /* the caption box under the fader: the value, 0..100 (%) */
-        int p = v / 10;
-        *c = 0;
-        do
-            *--c = (char)('0' + p % 10);
-        while ((p /= 10) != 0);
-        fw_text(f + FADER_TEXT, c);                  /* stock copies the text (it hands this a stack buffer too) */
+        s->mix_dirty = 1;
     }
 }
 
@@ -191,8 +189,22 @@ void gb_mix_tick(uint8_t *view, void *arg)
 {
     struct gb_state *s;
     meter_view_tick(view, arg);
-    if ((s = gb_state()) != 0)
+    if ((s = gb_state()) != 0) {
         faders(view, s);
+        if (s->mix_dirty && arg)
+            ((uint8_t *)arg)[1] = 1;                 /* flags: {full, overlay} redraw wanted */
+        s->mix_dirty = 0;
+    }
+}
+
+/* Replaces JOEBOX's meter_view_draw on the Mixer view's vtable slot 1 (0x080f0f14): theirs, then, on the overlay pass,
+   each macro fader's line (gb_mix_lines, bank 2). dc: {full pass, overlay pass, .., canvas @+4} */
+void gb_mix_draw(uint8_t *view, uint8_t *dc)
+{
+    struct gb_state *s;
+    meter_view_draw(view, dc);
+    if (dc[1] && b2_live() && (s = gb_state()) != 0)
+        gb_mix_lines(s, view, *(void **)(dc + 4));
 }
 
 /* Replaces JOEBOX's bl munchi_list @0x08098e72 (an FX cell's settings list, built for the knob screen). When it is

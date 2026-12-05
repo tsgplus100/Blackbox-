@@ -259,3 +259,28 @@ void gb_grain(struct gb_state *s, uint8_t *pad, void *now, uint8_t *voice, int f
     *head = playhead;
     *fixed = fixpos;
 }
+
+/* ---- the Mixer's macro faders (gb_macro.c's gb_mix_draw, on the overlay pass: redrawn whole, so a line that moved
+   leaves nothing behind). Each fader's caption box (stock's label at fader + 0x54: x, y, w, h at + 0x58, the GUI's y
+   running up) gets a 2 px line at its macro's height: the box's bottom at 0, its top at 100 %. A fader stock has taken
+   back for a pad's Level / Pan (param not the macro's) or not on screen gets none. */
+typedef void (*fill_fn)(const int32_t *rect, int colour, void *canvas);
+#define fw_fill ((fill_fn)FN(0x0808ea22))          /* a filled rectangle, palette colour */
+#define LINE_COLOUR 5                              /* what stock draws the faders' frame and bar in */
+
+void gb_mix_lines(const struct gb_state *s, uint8_t *view, void *canvas)
+{
+    static const uint16_t off[MACROS] = {0x2c48, 0x2cf4, 0x2da0, 0x2e4c};
+    static const uint16_t id[MACROS] = {P_MACRO1, P_MACRO2, P_MACRO3, P_MACRO4};
+    for (int k = 0; k < MACROS; k++) {
+        const uint8_t *f = view + off[k];
+        if (!*(void *const *)(f + 0x2c) || *(const uint16_t *)(f + 0x3e) != id[k])
+            continue;
+        const int32_t *box = (const int32_t *)(f + 0x58);
+        int32_t w = box[2] - 6, h = box[3] - 6, v = s->mix_shown[k];
+        if (w <= 0 || h <= 0 || v < 0 || v > 1000)
+            continue;
+        int32_t r[4] = {box[0] + 3, box[1] + 2 + h * v / 1000, w, 2};
+        fw_fill(r, LINE_COLOUR, canvas);
+    }
+}
