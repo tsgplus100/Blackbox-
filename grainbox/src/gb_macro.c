@@ -13,6 +13,7 @@
  *
  *   Mixer:  the Mixer screen's four side faders (left top / bottom, right top / bottom) show Macro 1..4, and the four
  *           knobs turn them, each the fader beside it: top-left Macro 1, bottom-left 2, top-right 3, bottom-right 4.
+ *           The box under each fader shows its value in % (0..100).
  *           A finger on a fader sets it too. So pads can be muted (MIX: the Mute / Solo screens) while the macros are
  *           played. Stock's two right-hand faders (the selected pad's Level and Pan) and their knobs are given up.
  *
@@ -124,7 +125,6 @@ static int macro_value(int k)
    right-hand two whenever a pad is selected) or the value moved; a fader not touched costs no redraw. */
 static void faders(uint8_t *view, struct gb_state *s)
 {
-    static const char *const caption[MACROS] = {"M1", "M2", "M3", "M4"};
     for (int k = 0; k < MACROS; k++) {
         uint8_t *f = view + fader_off[k];
         int v = macro_value(k);
@@ -137,8 +137,13 @@ static void faders(uint8_t *view, struct gb_state *s)
             continue;
         fw_fader_set(f, macro_id[k], v);
         s->mix_shown[k] = (int16_t)v;
-        if (!mine)
-            fw_text(f + FADER_TEXT, caption[k]);
+        char b[4], *c = b + 3;                       /* the caption box under the fader: the value, 0..100 (%) */
+        int p = v / 10;
+        *c = 0;
+        do
+            *--c = (char)('0' + p % 10);
+        while ((p /= 10) != 0);
+        fw_text(f + FADER_TEXT, c);                  /* stock copies the text (it hands this a stack buffer too) */
     }
 }
 

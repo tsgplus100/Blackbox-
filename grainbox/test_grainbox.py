@@ -477,7 +477,7 @@ dstore([(MACRO_IDS[0], 0), (MACRO_IDS[1], 500), (MACRO_IDS[2], 990), (MACRO_IDS[
 e.call("gb_mix_tick", VIEW, 0)
 check("Mixer tick: JOEBOX's meter tick first, then the four faders get Macro 1..4 and their values",
       mtick == [VIEW] and fset == [(FADERS[k], MACRO_IDS[k], v) for k, v in enumerate((0, 500, 990, 10))], fset)
-check("...captioned M1..M4", ftext == [(FADERS[k] + 0x54, f"M{k + 1}") for k in range(4)], ftext)
+check("...each fader's box shows its value in %: 0, 50, 99, 1", ftext == [(FADERS[k] + 0x54, s_) for k, s_ in enumerate(("0", "50", "99", "1"))], ftext)
 check("...and the four faders (built by stock, never put on screen) added to the Mixer view, once each",
       added_child == [(VIEW, f) for f in FADERS], added_child)
 fset.clear(); ftext.clear()
@@ -486,10 +486,11 @@ check("...the next frame, nothing moved: no fader touched (no redraw), none adde
 knob(0, 400)
 check("top-left knob, one detent: Macro 1 up 2 %, its fader follows, stock's Level knob not reached",
       mvalues()[0] == 20 and fset == [(FADERS[0], MACRO_IDS[0], 20)] and stockmsg == [], (mvalues(), fset))
+check("...and its box now reads 2", ftext[-1] == (FADERS[0] + 0x54, "2"), ftext[-1])
 knob(1, -800)
 check("bottom-left knob, two detents back: Macro 2 down 4 %", mvalues()[1] == 460)
 knob(2, 1200)
-check("top-right knob: Macro 3 stops at 100 %", mvalues()[2] == 1000)
+check("top-right knob: Macro 3 stops at 100 %, its box reads 100", mvalues()[2] == 1000 and ftext[-1] == (FADERS[2] + 0x54, "100"), ftext[-1])
 knob(3, -4000)
 check("bottom-right knob: Macro 4 stops at 0", mvalues()[3] == 0)
 knob(0, 15); knob(0, 15)
@@ -498,7 +499,7 @@ fset.clear()
 e.uc.mem_write(MSG, struct.pack("<HH", 0x63, 0))
 r = e.call("gb_mix_msg", VIEW, MSG)
 check("another message (a pad selected): stock's handler, and the macro fader it took for Level is given back at once",
-      stockmsg == [0x63] and fset == [(FADERS[2], MACRO_IDS[2], 1000)] and ftext[-1] == (FADERS[2] + 0x54, "M3"), (stockmsg, fset))
+      stockmsg == [0x63] and fset == [(FADERS[2], MACRO_IDS[2], 1000)] and ftext[-1] == (FADERS[2] + 0x54, "100"), (stockmsg, fset))
 e.uc.mem_write(MSG, struct.pack("<HHIHHII", 0x6E, 0, 0, 0, 0, MACRO_IDS[1], 730))
 e.call("gb_mix_notify", VIEW, MSG)
 check("a finger on the Macro 2 fader: Macro 2 set, stock not told", mvalues()[1] == 730 and stocknote == [], (mvalues(), stocknote))
