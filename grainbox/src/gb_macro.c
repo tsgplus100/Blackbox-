@@ -97,6 +97,9 @@ typedef int (*view_msg_fn)(uint8_t *view, const void *msg);
 typedef void (*view_fn)(uint8_t *view, void *arg);
 #define fw_fader_set   ((fader_set_fn)FN(0x080c20d0))   /* a side fader: its parameter (range, label) and value */
 #define fw_text        ((text_fn)FN(0x080c3b98))
+typedef void (*add_child_fn)(uint8_t *parent, uint8_t *child);
+#define fw_add_child   ((add_child_fn)FN(0x080aec44))    /* links a widget into its parent's list: drawn from then on */
+#define PARENT         0x2c          /* a widget's parent (0: not on any screen) */
 #define fw_mix_msg     ((view_msg_fn)FN(0x080b5c70))     /* stock's handler, vtable +0x34 */
 #define fw_mix_notify  ((view_msg_fn)FN(0x080b5a4c))     /* stock's, vtable +0x30: what the view's children post */
 #define MSG_KNOB       0x32          /* +0xc knob 0..3 (0 top-left, 1 bottom-left, 2 top-right, 3 bottom-right), +0x10 counts */
@@ -107,7 +110,8 @@ typedef void (*view_fn)(uint8_t *view, void *arg);
 void meter_view_tick(uint8_t *view, void *arg);   /* JOEBOX's meter.c, on vtable slot 0 */
 
 /* the fader beside each knob: left top, left bottom, right top, right bottom (stock laid them out at y 111 / 1, the
-   GUI's y running up) */
+   GUI's y running up). Stock builds and places these four faders (30 x 109 px, the side strips) but never adds them
+   to the view, so they were never drawn: faders() adds each the first time it sees it unattached. */
 static const uint16_t fader_off[MACROS] = {0x2c48, 0x2cf4, 0x2da0, 0x2e4c};
 
 static int macro_value(int k)
@@ -125,6 +129,10 @@ static void faders(uint8_t *view, struct gb_state *s)
         uint8_t *f = view + fader_off[k];
         int v = macro_value(k);
         int mine = *(const uint16_t *)(f + FADER_PARAM) == macro_id[k];
+        if (!*(void *const *)(f + PARENT)) {
+            fw_add_child(view, f);
+            mine = 0;
+        }
         if (mine && s->mix_shown[k] == v)
             continue;
         fw_fader_set(f, macro_id[k], v);

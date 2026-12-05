@@ -459,6 +459,8 @@ e.stub(0x080C3B98, lambda: ftext.append((e.arg(0), e.cstr(e.arg(1)))))
 e.stub(0x080B5C70, lambda: (stockmsg.append(e.r16(e.arg(1))), e.uc.mem_write(FADERS[2] + 0x3E, struct.pack("<H", 4)), e.ret(0x11)))
 e.stub(0x080B5A4C, lambda: (stocknote.append(e.r16(e.arg(1))), e.ret(1)))
 e.stub(e.sym["meter_view_tick"], lambda: mtick.append(e.arg(0)))
+added_child = []
+e.stub(0x080AEC44, lambda: (added_child.append((e.arg(0), e.arg(1))), e.w32(e.arg(1) + 0x2C, e.arg(0))))
 MSG = 0x24060000
 
 
@@ -476,9 +478,11 @@ e.call("gb_mix_tick", VIEW, 0)
 check("Mixer tick: JOEBOX's meter tick first, then the four faders get Macro 1..4 and their values",
       mtick == [VIEW] and fset == [(FADERS[k], MACRO_IDS[k], v) for k, v in enumerate((0, 500, 990, 10))], fset)
 check("...captioned M1..M4", ftext == [(FADERS[k] + 0x54, f"M{k + 1}") for k in range(4)], ftext)
+check("...and the four faders (built by stock, never put on screen) added to the Mixer view, once each",
+      added_child == [(VIEW, f) for f in FADERS], added_child)
 fset.clear(); ftext.clear()
 e.call("gb_mix_tick", VIEW, 0)
-check("...the next frame, nothing moved: no fader touched (no redraw)", fset == [] and ftext == [], fset)
+check("...the next frame, nothing moved: no fader touched (no redraw), none added again", fset == [] and ftext == [] and len(added_child) == 4, fset)
 knob(0, 400)
 check("top-left knob, one detent: Macro 1 up 2 %, its fader follows, stock's Level knob not reached",
       mvalues()[0] == 20 and fset == [(FADERS[0], MACRO_IDS[0], 20)] and stockmsg == [], (mvalues(), fset))

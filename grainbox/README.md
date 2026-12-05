@@ -8,7 +8,7 @@ antes de compilar.
 Desde GRAINBOX 04 la base es **JOEBOX 2**. GRAINBOX 01–03 (sobre JOEBOX 1) siguen en `src/` y `patches/` de la raíz
 del repo, sin cambios.
 
-## Qué agrega (GRAINBOX 08)
+## Qué agrega (GRAINBOX 09)
 
 En los pads **Granular**, página Grain (las perillas 7 y 8, que estaban vacías):
 
@@ -51,7 +51,7 @@ y cada perilla física mueve el fader que tiene al lado:
 - Funciona igual en las pantallas Mute y Solo (MIX), así que puedes mutear pads y mover macros a la vez.
 - A cambio, en el Mixer ya no están el Level y el Pan del pad seleccionado (los dos faders de la derecha) ni sus
   perillas. Se siguen ajustando en la página del pad.
-- No lo he podido ver en pantalla: está armado leyendo el firmware y probado en emulador. Si un fader queda raro o una
+- Stock construye estos 4 faders pero nunca los pone en pantalla (en 08 por eso no se veían); desde 09 se agregan. Si un fader queda raro o una
   perilla mueve la macro equivocada, avísame.
 
 Las mismas cuatro macros siguen también en **FX → DLY → pestaña OUT**, después de Level, Low Cut y Output.
@@ -134,7 +134,7 @@ y `test_smash`.
 
 - **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_SCAN`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
   agregarlo a la tabla de arriba. No hay que cambiar los nombres.
-- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 08 usan 57 635 (quedan 101 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
+- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 09 usan 57 659 (quedan 77 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
   `gb_dsp.c` (banco 2), o sacar algo de JOEBOX que no uses.
 - **Un sitio de enganche cambió:** `patch.py` dice la dirección. Hay que volver a encontrar la función en la versión
   nueva.
