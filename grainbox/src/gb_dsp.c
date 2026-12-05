@@ -17,7 +17,6 @@ typedef float (*powf_fn)(float x, float y);
 #define RATE_CAP   4.0f          /* two octaves up: GRAINBOX 03's 8x read eight times the frames */
 #define SHIMMER    7
 
-void *lfo_source(const uint8_t *pad, int k);     /* lfo.c (bank 1) */
 
 struct entry {
     float amount;
@@ -38,12 +37,12 @@ static const uint32_t pmode_steps[PMODES] = {
 };
 
 /* A slot's source, as envmod.c finds it: an object whose value is the float at +4 */
-static const float *source(const uint8_t *pad, const uint8_t *voice, unsigned code)
+static const float *source(const uint8_t *pad, const uint8_t *voice, unsigned code, gb_lfo_fn lfo)
 {
     const uint8_t *p;
     switch (code) {
     case 5:
-    case 6:    p = lfo_source(pad, (int)code - 5); break;    /* LFO2, LFO3 */
+    case 6:    p = lfo(pad, (int)code - 5); break;         /* LFO2, LFO3 */
     case 1:    p = voice + 0x4c;  break;                     /* ENV: the voice's amp envelope */
     case 4:    p = voice + 0x520; break;                     /* LFO: the voice's */
     case 0xd:  p = voice + 0x84;  break;                     /* VEL */
@@ -53,7 +52,8 @@ static const float *source(const uint8_t *pad, const uint8_t *voice, unsigned co
     return p ? (const float *)(p + 4) : 0;
 }
 
-void gb_detune(struct gb_state *s, const uint8_t *pad, const uint8_t *voice, unsigned q, uint8_t *grain, int guard)
+void gb_detune(struct gb_state *s, const uint8_t *pad, const uint8_t *voice, unsigned q, uint8_t *grain, int guard,
+               gb_lfo_fn lfo)
 {
     /* Pitch Rnd, 0..1: the knob plus whatever is routed to it */
     float amount = (float)s->pitchrnd[q] * 0.001f;
@@ -61,7 +61,7 @@ void gb_detune(struct gb_state *s, const uint8_t *pad, const uint8_t *voice, uns
     uint32_t n = *(const uint32_t *)(pad + PAD_COUNT);
     for (uint32_t i = 0; i < n && i < 8; i++)
         if (e[i].target == P_PITCHRND) {
-            const float *x = source(pad, voice, e[i].source);
+            const float *x = source(pad, voice, e[i].source, lfo);
             if (x)
                 amount += e[i].amount * *x;
         }

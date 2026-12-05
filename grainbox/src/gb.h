@@ -21,7 +21,12 @@ struct gb_state {
     struct gb_ext ext[16][3];    /* CC and engine-wide sources on Pitch Rnd */
 };
 
+/* lfo.c's lfo_source, handed down by bank 1 on every call: bank 2 never branches into the cave (JOEBOX's rule,
+   test_bank2.py), so a bank 2 left from another build can never call a stale address. */
+typedef void *(*gb_lfo_fn)(const uint8_t *pad, int k);
+
 /* gb_dsp.c, bank 2: the grain's detune from Pitch Rnd (knob + routings) and Pitch Mode. `guard`: no upward detune. */
-void gb_detune(struct gb_state *s, const uint8_t *pad, const uint8_t *voice, unsigned q, uint8_t *grain, int guard);
+void gb_detune(struct gb_state *s, const uint8_t *pad, const uint8_t *voice, unsigned q, uint8_t *grain, int guard,
+               gb_lfo_fn lfo);
 
 #endif

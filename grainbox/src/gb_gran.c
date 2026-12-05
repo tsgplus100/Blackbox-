@@ -61,6 +61,7 @@ typedef void (*store_add_fn)(void *store, int param, int value);
 
 uint8_t *master_block(void);     /* master.c */
 int b2_live(void);               /* cpu.c: bank 2 holds this build's payload */
+void *lfo_source(const uint8_t *pad, int k);     /* lfo.c */
 #define GB_OFFSET (0x56800u + 0xc00u)            /* lfo.c's block (LFO_OFFSET, 0x1000 bytes), its last 0x400 */
 #define GB_MAGIC  0x47424731u                    /* "GBG1" */
 _Static_assert(sizeof(struct gb_state) <= 0x400, "gb_gran.c has the last 0x400 bytes of lfo.c's block");
@@ -116,7 +117,7 @@ void gb_grain_start(uint8_t *pad, void *now, uint8_t *voice, int first, int x, u
         s->stamp[q] = woke;
     }
     int guard = CPU_MAGIC == CPU_MAGIC_V && nom && DWT_CYCCNT - woke > nom / 100u * GUARD_PCT;
-    gb_detune(s, pad, voice, q, grain, guard);
+    gb_detune(s, pad, voice, q, grain, guard, (gb_lfo_fn)lfo_source);
 }
 
 /* ---- CC and engine-wide sources on Pitch Rnd ---- */
