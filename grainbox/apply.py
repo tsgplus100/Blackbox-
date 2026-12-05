@@ -142,8 +142,6 @@ def main():
     solo = open(os.path.join(j, "patches", "solo.py")).read()
     if 'word(sym["meter_view_tick"] | 1)' not in solo or "0x080F0F10" not in solo:
         fail("patches/solo.py no longer puts meter_view_tick on the Mixer view's slot 0: the Mixer macros chain after it")
-    if 'word(sym["meter_view_draw"] | 1)' not in solo or "0x080F0F14" not in solo:
-        fail("patches/solo.py no longer puts meter_view_draw on the Mixer view's slot 1: the macro lines chain after it")
     if 'bytes.fromhex("6021")' not in duck:
         fail("JOEBOX changed the settings stores' size (patches/duck.py no longer makes them 96): check grainbox.py's 128")
 

@@ -43,7 +43,6 @@ struct gb_state {
     float dens_knob[16];         /* the density the knob (or a preset) set */
     float dens_wrote[16];        /* the density written here last, to tell the knob's own changes from ours */
     struct gb_ext ext[EXTS];
-    uint32_t mix_dirty;          /* gb_macro.c: a Mixer fader moved, the overlay (its line) wants redrawing */
 };
 
 /* lfo.c's lfo_source, handed down by bank 1 on every call: bank 2 never branches into the cave (JOEBOX's rule,
@@ -58,7 +57,5 @@ void gb_density(struct gb_state *s, uint8_t *pad, unsigned q, void *now, gb_lfo_
 /* one grain start: Size, Window, Pan Rnd moved by their routings and the read point by Scan, for this grain only */
 void gb_grain(struct gb_state *s, uint8_t *pad, void *now, uint8_t *voice, int first, int x, uint8_t *grain,
               gb_lfo_fn lfo);
-/* the Mixer's overlay pass: a 2 px line across each macro fader's caption box at its macro's height */
-void gb_mix_lines(const struct gb_state *s, uint8_t *view, void *canvas);
 
 #endif
