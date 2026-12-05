@@ -10,14 +10,14 @@ An unofficial feature mod for the **original 1010music Blackbox** (not the Black
 **Get new builds by email:** sign up at <https://justinjoe.com/blackbox-mod> and I'll send a note when a new build is
 out (new FX, fixes). That's all the list is for.
 
-## GRAINBOX 04: on JOEBOX 2 (current)
+## GRAINBOX 05: on JOEBOX 2 (current)
 
 From GRAINBOX 04 on, the base is **JOEBOX 2** (j3threejay/blackbox-mod, released 2026-10-30), with GRAINBOX kept as an
 overlay in [`grainbox/`](grainbox/README.md) that is applied to a JOEBOX source tree and built with it. Everything in
-JOEBOX 2 is there unchanged. On top: **Pitch Rnd** and **Pitch Mode** (the twenty sets) on Granular pads' Grain page,
-Pitch Rnd a modulation destination (CC included). For stability, grains are capped at 4x and are not detuned upward
-when the audio block is already 70 % spent. Saved names are GRAINBOX 03's, so projects and CC routings carry over.
-Patch: `python3 apply.py path/to/BLACKBOX.bin docs/blackbox-mod-grainbox-04.json` (both output files go on the card).
+JOEBOX 2 is there unchanged. On top: **Freeze** (0..100 %) on Granular pads' Grain page: how much of Speed's playhead
+move is held back, 100 % = the playhead stands still without touching Speed. A modulation destination, CC included.
+(GRAINBOX 04's Pitch Rnd / Pitch Mode are gone.)
+Patch: `python3 apply.py path/to/BLACKBOX.bin docs/blackbox-mod-grainbox-05.json` (both output files go on the card).
 Emulator-tested only so far. To rebuild on a newer JOEBOX: `grainbox/build.sh <joebox-dir> <NN>`.
 
 ## GRAINBOX 01–03 (on JOEBOX 1: granular modulation, LFO Depth, Clip Speed and Stretch)

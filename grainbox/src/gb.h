@@ -1,11 +1,11 @@
-/* GRAINBOX overlay: what gb_gran.c (bank 1, the hooks) and gb_dsp.c (bank 2, the grain's detune) share. */
+/* GRAINBOX overlay: what gb_gran.c (bank 1, the hooks) and gb_dsp.c (bank 2, the DSP side) share. */
 #ifndef GB_H
 #define GB_H
 #include <stdint.h>
 
-#define P_PITCHRND  0x192
-#define P_PMODE     0x193
-#define PMODES      20
+#define P_FREEZE    0x192        /* Freeze, "grainfreeze": 0..1000 per mille */
+#define FREEZE_JUMP 16384        /* frames: a playhead that moved further than this in one block jumped (loop, a new
+                                    note on the voice): left where it landed */
 
 struct gb_ext {
     const uint8_t *source;       /* value at +4; 0 = slot empty */
@@ -14,19 +14,17 @@ struct gb_ext {
 };
 struct gb_state {
     uint32_t magic;
-    uint32_t rng;
-    uint32_t stamp[16];          /* CPU_WOKE when the knobs below were read: once a block per pad */
-    uint16_t pitchrnd[16];       /* per mille */
-    uint8_t pmode[16];
-    struct gb_ext ext[16][3];    /* CC and engine-wide sources on Pitch Rnd */
+    uint32_t playing;            /* bit per voice: playing when the pad's block began (gb_pad_block) */
+    int64_t head[16];            /* each voice's playhead then */
+    uint16_t freeze[16];         /* the Freeze knob, per pad, read once a block */
+    struct gb_ext ext[16][3];    /* CC and engine-wide sources on Freeze */
 };
 
 /* lfo.c's lfo_source, handed down by bank 1 on every call: bank 2 never branches into the cave (JOEBOX's rule,
    test_bank2.py), so a bank 2 left from another build can never call a stale address. */
 typedef void *(*gb_lfo_fn)(const uint8_t *pad, int k);
 
-/* gb_dsp.c, bank 2: the grain's detune from Pitch Rnd (knob + routings) and Pitch Mode. `guard`: no upward detune. */
-void gb_detune(struct gb_state *s, const uint8_t *pad, const uint8_t *voice, unsigned q, uint8_t *grain, int guard,
-               gb_lfo_fn lfo);
+/* gb_dsp.c, bank 2: after the pad's block, hold each voice's playhead back by its Freeze amount (knob + routings) */
+void gb_freeze(struct gb_state *s, uint8_t *pad, unsigned q, gb_lfo_fn lfo);
 
 #endif
