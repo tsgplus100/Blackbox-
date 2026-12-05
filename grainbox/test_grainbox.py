@@ -21,7 +21,7 @@ e = Emu(IMG, "out/cave.elf")
 img = open(IMG, "rb").read()
 stock = open("firmware/BLACKBOX-3.1.9.bin", "rb").read()
 fails = 0
-P_FREEZE = 0x192
+P_FREEZE, P_SCAN = 0x192, 0x18A
 
 
 def check(label, cond, detail=""):
@@ -61,7 +61,8 @@ e.uc.mem_write(STACK, struct.pack("<III", 0, 1, TEXT + 16))   # min, max, xml: t
 e.call("gb_register", 0x24001000, 0xB4, 0, TEXT)
 ids = [r[0] for r in regs]
 check("JOEBOX's registration chain runs first (Compressor 0xb4 and the rest of comp_register's)", ids[0] == 0xB4 and len(ids) > 10, ids[:4])
-check("then Freeze 0..100 % as \"grainfreeze\"", regs[-5] == (P_FREEZE, "Freeze:", (0, 1000), "grainfreeze"), regs[-5])
+check("then Freeze 0..100 % as \"grainfreeze\", Scan 0..100 % as \"grainscan\"",
+      regs[-6:-4] == [(P_FREEZE, "Freeze:", (0, 1000), "grainfreeze"), (P_SCAN, "Scan:", (0, 1000), "grainscan")], regs[-6:-4])
 MACRO_IDS = [0x193, 0x195, 0x196, 0x13D]
 check("then Macro 1..4, 0..100 %, saved as macro1..macro4",
       regs[-4:] == [(MACRO_IDS[k], f"Macro {k + 1}:", (0, 1000), f"macro{k + 1}") for k in range(4)], regs[-4:])
@@ -73,15 +74,24 @@ check("Pitch Rnd / Pitch Mode (GRAINBOX 04) are gone", not any(r[3] in ("grainpi
 added = []
 e.stub(0x08093EF6, lambda: added.append((e.arg(1), e.arg(2))))
 e.call("gb_pad_defaults", 0x24073000, 0xDC, 0)
-check("pad defaults: JOEBOX's chain first, then Freeze 0", added[0] == (0xDC, 0) and added[-1] == (P_FREEZE, 0) and added[-2][0] != P_FREEZE, added[-3:])
+check("pad defaults: JOEBOX's chain first, then Freeze 0, Scan 0", added[0] == (0xDC, 0) and added[-2:] == [(P_FREEZE, 0), (P_SCAN, 0)] and added[-3][0] != P_FREEZE, added[-3:])
 for site in (0x08093F26, 0x080949F0):
     check(f"a cell's settings store holds 128 entries @{site:#x}", img[site - BASE:site - BASE + 2] == bytes.fromhex("8021"))
 for page in (0x080EF5E8, 0x080EF048):
     w = list(struct.unpack("<8H", img[page - BASE:page - BASE + 16]))
-    check(f"Granular Grain page @{page:#x}: its six knobs, then Freeze, then the empty eighth",
-          w[:6] == list(struct.unpack("<6H", stock[page - BASE:page - BASE + 12])) and w[6:] == [P_FREEZE, 0], w)
+    check(f"Granular Grain page @{page:#x}: its six knobs, then Freeze, then Scan",
+          w[:6] == list(struct.unpack("<6H", stock[page - BASE:page - BASE + 12])) and w[6:] == [P_FREEZE, P_SCAN], w)
+sys.path.insert(0, "patches")
+from thumb import bl
 for site in (0x08057FBA, 0x08058B8A, 0x0805961E, 0x08059692):
-    check(f"the grain start @{site:#x} is JOEBOX's / stock's again (GRAINBOX 04's hook gone)", img[site - BASE:site - BASE + 4] == stock[site - BASE:site - BASE + 4])
+    check(f"the grain start @{site:#x} was stock's and now goes to gb_grain_start",
+          stock[site - BASE:site - BASE + 4] == bl(site, 0x08057AB0) and img[site - BASE:site - BASE + 4] == bl(site, e.sym["gb_grain_start"]))
+TARGETS = e.sym["gb_mod_targets"]
+w = list(struct.unpack("<34H", img[TARGETS - BASE:TARGETS - BASE + 68]))
+check("MOD destinations: stock's 28, then Freeze, Size, Density, Window, Pan Rnd, Scan",
+      w[:28] == list(struct.unpack("<28H", stock[0x080F12BC - BASE:0x080F12BC - BASE + 56])) and w[28:] == [P_FREEZE, 0x17C, 0x180, 0x5B, 0x17F, P_SCAN], w[28:])
+for site, n in ((0x080B896A, 34), (0x080B8980, 34)):
+    check(f"MOD destination count 34 @{site:#x}", img[site - BASE] == n)
 
 # ---- the pad's block
 e = Emu(IMG, "out/cave.elf")
@@ -136,9 +146,15 @@ def heads(voices=4):
     return [struct.unpack("<q", e.uc.mem_read(VOICES + 0x600 * i + 0x10, 8))[0] - 100000 - 1000 * i for i in range(voices)]
 
 
+CTX, NOW = 0x24037000, 0x24037100
+e.w32(CTX, NOW)
+dens = []                                            # FUN_08059158 calls: the density it saw
+e.stub(0x08059158, lambda: dens.append(round(struct.unpack("<f", e.uc.mem_read(e.arg(0) + 0x5A0, 4))[0], 4)))
+
+
 def run(n=1):
     for _ in range(n):
-        r = e.call("gb_pad_block", PAD, 0)
+        r = e.call("gb_pad_block", PAD, CTX)
     return heads()
 
 
@@ -192,7 +208,144 @@ e.call("gb_reset", PAD + 0x2F4)
 pad()
 check("...and a preset load (the pad's reset) forgets it", run(1) == [256, 128, -256, 256], heads())
 
-check("state in lfo.c's block tail (master block + 0x56800 + 0xc00)", e.r32(STATE) == 0x47424D33, hex(e.r32(STATE)))
+check("state in lfo.c's block tail (master block + 0x56800 + 0xc00)", e.r32(STATE) == 0x47424D34, hex(e.r32(STATE)))
+
+# ---- Density: once a block, as if its knob were turned
+def setf(a, v):
+    e.uc.mem_write(a, struct.pack("<f", v))
+
+
+def getf(a):
+    return round(struct.unpack("<f", e.uc.mem_read(a, 4))[0], 4)
+
+
+store([(P_FREEZE, 0)])
+pad(); setf(PAD + 0x5A0, 0.3); dens.clear()
+run(2)
+check("Density with nothing routed: never touched, stock's recount never called", dens == [] and getf(PAD + 0x5A0) == 0.3, dens)
+e.uc.mem_write(SRC + 4, struct.pack("<f", 0.5))
+e.uc.mem_write(PAD + 0x4EC, struct.pack("<fHHB3x", 1.0, 0x180, 5, 0)); e.w32(PAD + 0x54C, 1)
+run(1)
+check("LFO2 (0.5, amount 100 %) on Density at 30 %: 80 %, and stock's recount runs", dens == [0.8] and getf(PAD + 0x5A0) == 0.8, dens)
+run(2)
+check("...the same next blocks: no recount", dens == [0.8], dens)
+e.uc.mem_write(SRC + 4, struct.pack("<f", 1.0))
+run(1)
+check("...LFO2 at 1: capped at 100 %", dens[-1] == 1.0, dens)
+e.w32(PAD + 0x54C, 0)
+run(2)
+check("routing removed: the knob's 30 % back, once", dens[-1] == 0.3 and len(dens) == 3 and getf(PAD + 0x5A0) == 0.3, dens)
+
+# ---- every grain start: Scan and the grain knobs' modulation, for that grain only
+seen = []
+def grain():
+    p, v = e.arg(0), e.arg(2)
+    seen.append(dict(size=e.r32(p + 0x590), window=e.r32(p + 0x594), pan=getf(p + 0x59C), fixed=e.r32(p + 0x5B8),
+                     head=struct.unpack("<q", e.uc.mem_read(v + 0x10, 8))[0], args=(e.arg(1), e.arg(3), sp(0), sp(1))))
+e.stub(0x08057AB0, grain)
+e.stub(0x080636F0, value=40000)                      # the sample: 40000 frames
+GRAIN = 0x24038000
+V0 = VOICES
+
+
+def knobs_(size=12600, window=228000, pan=0.2, fixed=900, fixedmode=0):
+    e.w32(PAD + 0x590, size); e.w32(PAD + 0x594, window); setf(PAD + 0x59C, pan)
+    e.w32(PAD + 0x5B8, fixed); e.uc.mem_write(PAD + 0x5B5, bytes([fixedmode]))
+
+
+move.clear()                                         # the block moves nothing from here on
+
+
+def start(head=1000):
+    e.w32(V0 + 0x10, head); e.w32(V0 + 0x14, 0)
+    seen.clear()
+    e.uc.mem_write(STACK, struct.pack("<II", 7, GRAIN))
+    e.call("gb_grain_start", PAD, NOW, V0, 1)
+    return seen[-1]
+
+
+pad(); knobs_(); store([(P_SCAN, 0)]); run(1)
+g = start()
+check("a grain with nothing routed and Scan 0: stock's start, everything as the pad has it, the arguments passed on",
+      (g["size"], g["window"], g["pan"], g["head"], g["args"]) == (12600, 228000, 0.2, 1000, (NOW, 1, 7, GRAIN)), g)
+store([(P_SCAN, 250)]); run(1)
+g = start()
+check("Scan 25 % of a 40000-frame sample: this grain reads 10000 further on", g["head"] == 11000, g)
+check("...and the voice's playhead is put back after it", e.r32(V0 + 0x10) == 1000, e.r32(V0 + 0x10))
+g = start(35000)
+check("...near the end it wraps round the sample", g["head"] == 5000, g)
+pad(); knobs_(fixedmode=1); run(1)
+g = start()
+check("...a pad reading at a fixed point (90 %): 90 + 25 = 15 % (wrapped), put back after", g["fixed"] == 150 and e.r32(PAD + 0x5B8) == 900, g)
+store([(P_SCAN, 0)]); run(1)
+e.uc.mem_write(SRC + 4, struct.pack("<f", 0.5))
+pad(slots=[(1.0, P_SCAN, 5)]); knobs_(); run(1)
+g = start()
+check("LFO2 (0.5) on Scan, knob at 0: half way through the sample", g["head"] == 21000, g)
+pad(slots=[(1.0, 0x17C, 5)]); knobs_(); run(1)
+g = start()
+check("LFO2 (0.5) on Grain Size: + half the knob's range (47744), on the size's 840 grid", g["size"] == (12600 + 23872) // 840 * 840 and e.r32(PAD + 0x590) == 12600, g)
+pad(slots=[(-1.0, 0x17C, 5)]); knobs_(); run(1)
+check("...negative amount: down to the smallest grain, never below", start()["size"] == 840)
+pad(slots=[(0.5, 0x5B, 5)]); knobs_(); run(1)
+g = start()
+check("LFO2 x 0.5 on Window (knob at 50 %: 228000 frames): 75 % on the knob's cube", abs(g["window"] - 769500) <= 2 and e.r32(PAD + 0x594) == 228000, g)
+pad(slots=[(1.0, 0x17F, 5)]); knobs_(); run(1)
+g = start()
+check("LFO2 (0.5) on Pan Rnd at 20 %: 70 % for this grain, the pad's 20 % back after", g["pan"] == 0.7 and getf(PAD + 0x59C) == 0.2, g)
+pad(slots=[(1.0, 0x17C, 5)], granular=0); knobs_(); run(1)
+check("a pad that is not Granular: stock's start, untouched", start()["size"] == 12600)
+live[0] = 0
+pad(slots=[(1.0, 0x17C, 5)]); knobs_()
+check("bank 2 missing or another build's: stock's start, untouched", start()["size"] == 12600)
+live[0] = 1
+
+# ---- CC / EXP / MAC routings: one list for all pads
+def attach(pad_, src, target, slot, amount):
+    e.uc.reg_write(UC_ARM_REG_S0, struct.unpack("<I", struct.pack("<f", amount))[0])
+    e.call("gb_attach", pad_, src, target, slot)
+
+
+EXT = STATE + 8 + 128 + 32 + 64 + 16 + 4 + 128
+def exts():
+    out = []
+    for k in range(32):
+        src, amt, key, slot = struct.unpack("<IhBB", e.uc.mem_read(EXT + 8 * k, 8))
+        if src:
+            out.append((key >> 3, key & 7, slot, amt))
+    return out
+
+
+e.w32(PAD, 0x080D06C8)
+attach(PAD, SRC, 0x180, 0, 0.5)
+attach(PAD, SRC, P_SCAN, 2, -0.25)
+attach(PAD, SRC, 0x62, 0, 1.0)                       # Cutoff: stock's, not ours to keep
+check("a CC on Density and one on Scan are kept (pad, target, slot, amount); stock's own targets are not", exts()[-2:] == [(0, 2, 0, 500), (0, 5, 2, -250)] and len([x for x in exts() if x[0] == 0]) == 2, exts())
+attach(PAD, SRC, 0x180, 0, 1.0)
+check("...the same slot again: replaced, not added", [x for x in exts() if x[0] == 0] == [(0, 2, 0, 1000), (0, 5, 2, -250)], exts())
+attach(PAD, 0, P_SCAN, 2, 0.0)
+check("...a slot emptied: gone", [x for x in exts() if x[0] == 0] == [(0, 2, 0, 1000)], exts())
+OTHER = 0x24039000
+e.uc.mem_write(OTHER, bytes(0x600)); e.w32(OTHER, 0x080D06C8); e.w32(OTHER + 0x18, 0x0102)  # row 1, column 2: pad 6
+attach(OTHER, SRC, 0x17C, 1, 1.0)
+e.call("gb_reset", PAD + 0x2F4)
+check("a preset load on one pad forgets its routings only", [x for x in exts() if x[0] in (0, 6)] == [(6, 1, 1, 1000)], exts())
+for k in range(40):                                  # pads 0..15 x targets: 40 different routings
+    e.w32(OTHER + 0x18, (k % 16 >> 2) << 8 | k % 4)
+    attach(OTHER, SRC + 16 * k, [0x17C, 0x180, 0x5B][k // 16], 0, 1.0)
+check("a full list (32): further routings are dropped, nothing overruns", len(exts()) == 32 and e.r32(EXT + 8 * 32) != SRC + 16 * 32, len(exts()))
+for q in range(16):
+    e.w32(OTHER + 0x18, (q >> 2) << 8 | q & 3)
+    e.call("gb_reset", OTHER + 0x2F4)
+check("...and preset loads on every pad empty it again", exts() == [], exts())
+
+e.uc.mem_write(SRC + 4, struct.pack("<f", 0.5))
+pad(); knobs_(); store([(P_SCAN, 0)]); run(1)
+e.w32(PAD, 0x080D06C8)
+attach(PAD, SRC, P_SCAN, 0, 0.5)
+g = start()
+check("a CC (0.5, amount 50 %) on Scan: a quarter of the sample", g["head"] == 11000, g)
+e.call("gb_reset", PAD + 0x2F4)
 
 # ---- Macros (gb_macro.c)
 def words16(a, n):
