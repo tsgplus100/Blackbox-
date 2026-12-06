@@ -10,7 +10,7 @@ An unofficial feature mod for the **original 1010music Blackbox** (not the Black
 **Get new builds by email:** sign up at <https://justinjoe.com/blackbox-mod> and I'll send a note when a new build is
 out (new FX, fixes). That's all the list is for.
 
-## GRAINBOX 13: on JOEBOX 2 (current)
+## GRAINBOX 14: on JOEBOX 2 (current)
 
 From GRAINBOX 04 on, the base is **JOEBOX 2** (j3threejay/blackbox-mod, released 2026-10-30), with GRAINBOX kept as an
 overlay in [`grainbox/`](grainbox/README.md) that is applied to a JOEBOX source tree and built with it. Everything in
@@ -20,10 +20,11 @@ move is held back, 100 % = the playhead stands still without touching Speed. A m
 list (engine global sources mod5..mod8, saved by stock). (GRAINBOX 04's Pitch Rnd / Pitch Mode are gone.)
 GRAINBOX 08: **Scan** (0..100 % of the sample, the Grain page's eighth knob); Grain Size, Density, Window, Pan Rnd,
 Freeze and Scan are modulation destinations; the Mixer screen's four side faders are Macro 1..4, each turned by the
-knob beside it (the selected pad's Level / Pan faders are given up there).
+knob beside it. Since GRAINBOX 14 only on the Mute / Solo screen (MIX pressed again): the plain Mixer keeps stock's
+Level / Pan knobs. GRAINBOX 13 fixes JOEBOX's filter fallback without bank 2, which reset a unit on its first note.
 GRAINBOX 07 leaves out JOEBOX's Smash compressor model and the reverb's Room type, for code space (set
 `DROP_SMASH_ROOM = False` in `grainbox/apply.py` to have them back); a setting saved with either plays and shows Stock / Plate.
-Patch: `python3 apply.py path/to/BLACKBOX.bin docs/blackbox-mod-grainbox-13.json` (both output files go on the card).
+Patch: `python3 apply.py path/to/BLACKBOX.bin docs/blackbox-mod-grainbox-14.json` (both output files go on the card).
 Emulator-tested only so far. To rebuild on a newer JOEBOX: `grainbox/build.sh <joebox-dir> <NN>`.
 
 ## GRAINBOX 01–03 (on JOEBOX 1: granular modulation, LFO Depth, Clip Speed and Stretch)

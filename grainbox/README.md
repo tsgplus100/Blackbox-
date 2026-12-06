@@ -8,7 +8,7 @@ antes de compilar.
 Desde GRAINBOX 04 la base es **JOEBOX 2**. GRAINBOX 01–03 (sobre JOEBOX 1) siguen en `src/` y `patches/` de la raíz
 del repo, sin cambios.
 
-## Qué agrega (GRAINBOX 13)
+## Qué agrega (GRAINBOX 14)
 
 En los pads **Granular**, página Grain (las perillas 7 y 8, que estaban vacías):
 
@@ -37,7 +37,9 @@ Pensado para no cargar la CPU:
 
 ### Macros (GRAINBOX 06, en el Mixer desde 08)
 
-**En el Mixer (GRAINBOX 08):** los 4 faders de los costados de la pantalla MIX son ahora Macro 1–4 (el cuadro de abajo de cada fader muestra su valor en %; desde 12 GRAINBOX los dibuja él mismo sin colgarlos de la pantalla, porque una unidad vieja se reiniciaba al tocar un pad con 09 y 10: se controlan con las perillas, no se arrastran con el dedo),
+**En el Mixer (GRAINBOX 08; desde 14 solo en Mute / Solo):** al apretar MIX una segunda vez (pantalla Mute, y
+Solo), los 4 faders de los costados son Macro 1–4. En la vista Mix simple las perillas vuelven a ser las de fábrica
+(Level, Pan y moverse por los pads) y los faders de macro no se dibujan. En Mute / Solo, los 4 faders son Macro 1–4 (el cuadro de abajo de cada fader muestra su valor en %; desde 12 GRAINBOX los dibuja él mismo sin colgarlos de la pantalla, porque una unidad vieja se reiniciaba al tocar un pad con 09 y 10: se controlan con las perillas, no se arrastran con el dedo),
 y cada perilla física mueve el fader que tiene al lado:
 
 | Perilla | Fader | Macro |
@@ -145,7 +147,7 @@ modos de máquina y lo granular de GRAINBOX (Freeze, Scan, modulación de grano)
 
 - **Id ocupado:** elegir otro id libre, cambiarlo en `src/gb.h` (`P_FREEZE`, `P_SCAN`, `P_MACRO1`–`4`) y en `patches/grainbox.py` / `test_grainbox.py` si aparece ahí, y
   agregarlo a la tabla de arriba. No hay que cambiar los nombres.
-- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 13 usan 57 683 (quedan 53 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
+- **Sin espacio en el banco 1:** la cueva tiene 57 736 bytes y JOEBOX 2 + GRAINBOX 14 usan 57 715 (quedan 21 bytes; lo próximo tiene que ir al banco 2 o reemplazar algo). Mover más código a
   `gb_dsp.c` (banco 2), o sacar algo de JOEBOX que no uses.
 - **Un sitio de enganche cambió:** `patch.py` dice la dirección. Hay que volver a encontrar la función en la versión
   nueva.

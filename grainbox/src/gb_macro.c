@@ -102,6 +102,7 @@ typedef void (*view_fn)(uint8_t *view, void *arg);
 #define fw_mix_notify  ((view_msg_fn)FN(0x080b5a4c))     /* stock's, vtable +0x30: what the view's children post */
 #define MSG_KNOB       0x32          /* +0xc knob 0..3 (0 top-left, 1 bottom-left, 2 top-right, 3 bottom-right), +0x10 counts */
 #define MSG_SET        0x6e          /* a fader dragged: +0xc parameter, +0x10 value */
+#define MUTEMODE       0x1e40        /* the Mixer's Mute / Solo screen (MIX pressed again): the macros live there */
 #define FADER_PARAM    0x3e
 #define FADER_TEXT     0x54          /* the fader's caption */
 #define COUNTS         20            /* knob counts per per-mille step: 400 a detent = 2 % */
@@ -150,11 +151,12 @@ static void macro_set(int k, int v)
     fw_set((void *)APP_FX, macro_id[k], v < 0 ? 0 : v > 1000 ? 1000 : v);
 }
 
-/* Replaces the Mixer view's vtable +0x34 (0x080f0f44): the four knobs turn the macros; everything else is stock's */
+/* Replaces the Mixer view's vtable +0x34 (0x080f0f44): on the Mute / Solo screen the four knobs turn the macros;
+   everything else (the plain Mixer's Level, Pan and pad moves) is stock's */
 int gb_mix_msg(uint8_t *view, const uint8_t *msg)
 {
     struct gb_state *s = gb_state();
-    if (s && *(const uint16_t *)msg == MSG_KNOB) {
+    if (s && view[MUTEMODE] && *(const uint16_t *)msg == MSG_KNOB) {   /* the plain Mixer keeps Level / Pan */
         unsigned k = (unsigned)*(const int16_t *)(msg + 0xc);
         if (k < MACROS) {
             int n = s->mix_rem[k] + *(const int16_t *)(msg + 0x10);
@@ -180,22 +182,24 @@ int gb_mix_notify(uint8_t *view, const uint8_t *msg)
     return fw_mix_notify(view, msg);
 }
 
-/* Replaces JOEBOX's meter_view_tick on the Mixer view's vtable slot 0 (every frame): theirs, then the faders; one
-   that moved asks for the whole screen to be drawn again (they are on no view, so nothing else would ask) */
+/* Replaces JOEBOX's meter_view_tick on the Mixer view's vtable slot 0 (every frame): theirs, then, on the Mute / Solo
+   screen, the faders; one that moved asks for the whole screen to be drawn again (they are on no view, so nothing
+   else would ask) */
 void gb_mix_tick(uint8_t *view, uint8_t *flags)
 {
     struct gb_state *s;
     meter_view_tick(view, flags);
-    if ((s = gb_state()) != 0 && faders(view, s) && flags)
+    if (view[MUTEMODE] && (s = gb_state()) != 0 && faders(view, s) && flags)
         flags[0] = 1;
 }
 
-/* Replaces JOEBOX's meter_view_draw on the Mixer view's vtable slot 1 (0x080f0f14): theirs, then the four faders,
-   each by its own draw (stock's fader: on the full pass its box, frame and value bar, then its caption) */
+/* Replaces JOEBOX's meter_view_draw on the Mixer view's vtable slot 1 (0x080f0f14): theirs, then, on the Mute / Solo
+   screen, the four faders, each by its own draw (stock's fader: on the full pass its box, frame and value bar, then
+   its caption) */
 void gb_mix_draw(uint8_t *view, uint8_t *dc)
 {
     meter_view_draw(view, dc);
-    for (int k = 0; k < MACROS; k++)
+    for (int k = 0; view[MUTEMODE] && k < MACROS; k++)
         fw_fader_draw(view + fader_off[k], dc);
 }
 

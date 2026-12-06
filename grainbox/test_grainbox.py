@@ -452,6 +452,7 @@ for at, was, name in ((0x080F0F10, None, "gb_mix_tick"), (0x080F0F14, None, "gb_
           and (was is None or struct.unpack("<I", stock[at - BASE:at - BASE + 4])[0] == was))
 VIEW = 0x24050000
 e.uc.mem_write(VIEW, bytes(0x3000))
+e.uc.mem_write(VIEW + 0x1E40, b"\1")            # the Mute / Solo screen (MIX pressed again): where the macros live
 FADERS = [VIEW + o for o in (0x2C48, 0x2CF4, 0x2DA0, 0x2E4C)]
 fset, ftext, stockmsg, stocknote, mtick = [], [], [], [], []
 e.stub(0x080C20D0, lambda: (fset.append((e.arg(0), e.arg(1), e.arg(2))), e.uc.mem_write(e.arg(0) + 0x3E, struct.pack("<H", e.arg(1)))))
@@ -524,6 +525,23 @@ e.call("gb_mix_notify", VIEW, MSG)
 e.uc.mem_write(MSG, struct.pack("<HH", 0x3C, 0))
 e.call("gb_mix_notify", VIEW, MSG)
 check("...any other fader or message: stock's", stocknote == [0x6E, 0x3C] and mvalues()[1] == 730, stocknote)
+
+# the plain Mixer (MIX pressed once): the knobs are stock's Level / Pan and pad moves, no macro fader drawn
+e.uc.mem_write(VIEW + 0x1E40, b"\0")
+before, stockmsg[:] = mvalues(), []
+fset.clear(); fdraw.clear(); mdraw.clear()
+r = knob(0, 400)
+check("plain Mixer: the top-left knob goes to stock (Level), no macro moves", stockmsg == [0x32] and mvalues() == before,
+      (stockmsg, mvalues()))
+dstore([(MACRO_IDS[0], 300)])
+fl = tick()
+e.call("gb_mix_draw", VIEW, DC)
+check("...the tick leaves the faders alone (no macro put on them, no redraw asked)", fset == [] and fl == b"\0\0", (fset, fl))
+check("...and the draw is JOEBOX's meters alone: no macro fader", mdraw == [VIEW] and fdraw == [], fdraw)
+e.uc.mem_write(VIEW + 0x1E40, b"\1")
+fl = tick()
+check("back on Mute / Solo: the faders get the macros again (Macro 1 now 30 %) and the screen is redrawn",
+      (FADERS[0], MACRO_IDS[0], 300) in fset and fl == b"\1\0", (fset, fl))
 
 # ---- Smash and Room left out (apply.py, GRAINBOX 07)
 check("Smash and Room are not in the image (comp.c's and fx2.c's branches to them are gone, and their bank 2 code)",
